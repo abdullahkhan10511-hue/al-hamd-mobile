@@ -3,8 +3,9 @@
 import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { ChevronRight, PackageX, ChevronDown, Tag, Layers, RotateCcw } from 'lucide-react';
+import { PackageX, ChevronDown, Layers, RotateCcw } from 'lucide-react';
 import { ProductCard } from '@/components/products/ProductCard';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { isStorefrontVisibleProduct } from '@/lib/utils';
 import { Brand } from '@/types/admin';
 import { Product, Category } from '@/types';
@@ -62,7 +63,7 @@ function BrandPageContent({
   }, [currentUrl]);
 
   const selectedCategoryParam = searchParams.get('category') || '';
-  const batchLimit = useGridBatchLimit(4);
+  const { batchLimit } = useGridBatchLimit(4);
   const inFlightAbortRef = useRef<AbortController | null>(null);
 
   const [brandProducts, setBrandProducts] = useState<Product[]>(initialProducts);
@@ -127,7 +128,9 @@ function BrandPageContent({
       console.error('[BrandPage] Error fetching brand products:', err);
       setLoadError('Failed to load products. Please check your connection and retry.');
     } finally {
-      setIsLoadingMore(false);
+      if (inFlightAbortRef.current === controller && !controller.signal.aborted) {
+        setIsLoadingMore(false);
+      }
     }
   };
 
@@ -315,59 +318,20 @@ function BrandPageContent({
   }, [selectedCategoryParam, availableCategories]);
 
   return (
-    <div className="bg-white min-h-screen">
-      {/* Brand Hero Banner */}
-      <div className="bg-neutral-950 text-white py-12 sm:py-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          {/* Breadcrumb */}
-          <nav className="flex items-center gap-2 text-xs text-neutral-400 mb-4 flex-wrap">
-            <Link href="/" className="hover:text-white transition-colors">
-              Home
-            </Link>
-            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-            <Link href="/brands" className="hover:text-white transition-colors">
-              Brands
-            </Link>
-            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-            <span className="text-white font-semibold">{displayName}</span>
-            {activeCategoryObj && (
-              <>
-                <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-                <span className="text-amber-400 font-semibold">{activeCategoryObj.name}</span>
-              </>
-            )}
-          </nav>
+    <div className="bg-white min-h-screen py-8 sm:py-12">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <PageHeader
+          breadcrumb={[
+            { label: 'Home', href: '/' },
+            { label: 'Brands', href: '/brands' },
+            { label: displayName, href: activeCategoryObj ? `/brand/${brand.slug}` : undefined },
+            ...(activeCategoryObj ? [{ label: activeCategoryObj.name }] : []),
+          ]}
+          title={displayName}
+          subtitle={brand.description || undefined}
+          count={`${brandProducts.length} products`}
+        />
 
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div>
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-neutral-900 border border-neutral-800 text-amber-400 mb-2">
-                <Tag className="w-3 h-3" />
-                <span>Official Brand Collection</span>
-              </div>
-              <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight">
-                {displayName}
-              </h1>
-              <p className="mt-3 text-sm sm:text-base text-neutral-300 max-w-2xl leading-relaxed">
-                {brand.description ||
-                  `Browse authentic ${displayName} mobile accessories. Premium quality, best market rates, and nationwide fast shipping across Pakistan.`}
-              </p>
-            </div>
-
-            {/* Total Brand Count Badge */}
-            <div className="bg-neutral-900/80 border border-neutral-800 rounded-2xl p-4 sm:p-5 flex items-center gap-4 shrink-0">
-              <div className="w-12 h-12 rounded-xl bg-neutral-800 flex items-center justify-center text-amber-400 font-bold text-lg">
-                {brandProducts.length}
-              </div>
-              <div>
-                <div className="text-xs text-neutral-400 font-medium">Available Stock</div>
-                <div className="text-sm font-bold text-white">Verified Products</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
         {/* Category Filter Tabs */}
         {availableCategories.length > 0 && (
           <div className="mb-8 pb-6 border-b border-neutral-100">

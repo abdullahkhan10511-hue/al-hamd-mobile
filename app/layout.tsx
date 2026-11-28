@@ -260,7 +260,33 @@ export default async function RootLayout({
   const initialNav = [...baseNav, ...pageNavItems].sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
   const initialAnnounce = readPersistentAnnouncements().filter((a) => a.active !== false);
   const initialLocation = readPersistentLocations().find((l) => l.isActive) || null;
-  const publishedPages = allPages.filter((p) => p.status === 'Published');
+  // Project publishedPages to header/footer navigation fields only (omit heavy blocks/content from RSC payload)
+  const publishedPages = allPages
+    .filter((p) => p.status === 'Published')
+    .map((p) => ({
+      id: p.id,
+      slug: p.slug,
+      title: p.title,
+      status: p.status,
+      showInHeader: p.showInHeader,
+      showInFooter: p.showInFooter,
+      showInMobile: p.showInMobile,
+      footerCategory: p.footerCategory,
+      order: p.order,
+      blocks: [],
+      content: '',
+      createdAt: p.createdAt,
+      updatedAt: p.updatedAt,
+    }));
+
+  const socialUrls = Object.values((settings.socialLinks || {}) as Record<string, unknown>)
+    .filter((v): v is string => typeof v === 'string' && /^https?:\/\//i.test(v.trim()))
+    .map((v) => v.trim());
+
+  const storeTelephone = (settings.phone || settings.whatsapp || '').trim() || undefined;
+  const storeEmail = (settings.email || '').trim() || undefined;
+  const storeAddress = (settings.address || '').trim();
+  const openingHours = (settings.businessHours || '').trim() || undefined;
 
   const structuredData = [
     {
@@ -273,13 +299,24 @@ export default async function RootLayout({
     },
     {
       '@context': 'https://schema.org',
-      '@type': ['Organization', 'OnlineStore'],
+      '@type': ['Organization', 'LocalBusiness', 'OnlineStore'],
       '@id': `${baseUrl}/#organization`,
       name: siteName,
       alternateName: 'AL-HAMD',
       url: `${baseUrl}/`,
       logo: absoluteLogoUrl,
       image: absoluteLogoUrl,
+      address: {
+        '@type': 'PostalAddress',
+        ...(storeAddress ? { streetAddress: storeAddress } : {}),
+        addressLocality: 'Mandi Bahauddin',
+        addressRegion: 'Punjab',
+        addressCountry: 'PK',
+      },
+      ...(storeTelephone ? { telephone: storeTelephone } : {}),
+      ...(storeEmail ? { email: storeEmail } : {}),
+      ...(openingHours ? { openingHours } : {}),
+      ...(socialUrls.length > 0 ? { sameAs: Array.from(new Set(socialUrls)) } : {}),
     },
   ];
 

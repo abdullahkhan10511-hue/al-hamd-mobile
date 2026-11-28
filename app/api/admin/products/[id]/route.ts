@@ -158,6 +158,10 @@ export async function DELETE(
     if (!auth.ok) return auth.response;
     const session = auth.session;
 
+    if (session.role !== 'SUPER_ADMIN' && !session.isOwner) {
+      return forbiddenResponse('Only SUPER_ADMIN can permanently delete a product.');
+    }
+
     const { id } = await params;
     let ok = false;
 

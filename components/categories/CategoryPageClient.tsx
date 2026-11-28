@@ -3,9 +3,9 @@
 import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
-import Image from 'next/image';
-import { ChevronRight, PackageX, ChevronDown, Tag, RotateCcw } from 'lucide-react';
+import { PackageX, ChevronDown, Tag, RotateCcw } from 'lucide-react';
 import { ProductCard } from '@/components/products/ProductCard';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { isStorefrontVisibleProduct } from '@/lib/utils';
 import { Category, Product } from '@/types';
 import { Brand } from '@/types/admin';
@@ -63,7 +63,7 @@ function CategoryPageContent({
   }, [currentUrl]);
 
   const selectedBrandParam = searchParams.get('brand') || '';
-  const batchLimit = useGridBatchLimit(4);
+  const { batchLimit } = useGridBatchLimit(4);
   const inFlightAbortRef = useRef<AbortController | null>(null);
 
   const [categoryProducts, setCategoryProducts] = useState<Product[]>(initialProducts);
@@ -126,7 +126,9 @@ function CategoryPageContent({
       console.error('[CategoryPage] Error fetching category products:', err);
       setLoadError('Failed to load products. Please check your connection and retry.');
     } finally {
-      setIsLoadingMore(false);
+      if (inFlightAbortRef.current === controller && !controller.signal.aborted) {
+        setIsLoadingMore(false);
+      }
     }
   };
 
@@ -302,57 +304,20 @@ function CategoryPageContent({
   }, [selectedBrandParam, availableBrands]);
 
   return (
-    <div className="bg-white min-h-screen">
-      {/* Category Hero Banner */}
-      <div className="relative bg-neutral-950 text-white overflow-hidden py-12 sm:py-16">
-        {category?.image && typeof category.image === 'string' && category.image.trim() && (
-          <div className="absolute inset-0 opacity-25">
-            <Image
-              src={category.image.trim()}
-              alt={category.name}
-              fill
-              unoptimized={
-                category.image.trim().startsWith('http://') ||
-                category.image.trim().startsWith('https://') ||
-                category.image.trim().toLowerCase().endsWith('.svg') ||
-                category.image.trim().startsWith('data:')
-              }
-              className="object-cover"
-              priority
-            />
-          </div>
-        )}
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          {/* Breadcrumb */}
-          <nav className="flex items-center gap-2 text-xs text-neutral-400 mb-4 flex-wrap">
-            <Link href="/" className="hover:text-white transition-colors">
-              Home
-            </Link>
-            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-            <Link href="/categories" className="hover:text-white transition-colors">
-              Categories
-            </Link>
-            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-            <span className="text-white font-semibold">{category.name}</span>
-            {activeBrandObj && (
-              <>
-                <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-                <span className="text-amber-400 font-semibold">{activeBrandObj.name}</span>
-              </>
-            )}
-          </nav>
+    <div className="bg-white min-h-screen py-8 sm:py-12">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <PageHeader
+          breadcrumb={[
+            { label: 'Home', href: '/' },
+            { label: 'Categories', href: '/categories' },
+            { label: category.name, href: activeBrandObj ? `/category/${category.slug}` : undefined },
+            ...(activeBrandObj ? [{ label: activeBrandObj.name }] : []),
+          ]}
+          title={category.name}
+          subtitle={category.description || undefined}
+          count={`${filteredProducts.length} products`}
+        />
 
-          <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight">
-            {category.name}
-          </h1>
-          <p className="mt-3 text-sm sm:text-base text-neutral-300 max-w-2xl leading-relaxed">
-            {category.description ||
-              `Discover our ${category.name} collection. Engineered with premium materials and dispatched nationwide across Pakistan.`}
-          </p>
-        </div>
-      </div>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
         {/* Brand Filter Inside Category */}
         {availableBrands.length > 0 && (
           <div className="mb-8 pb-6 border-b border-neutral-100">

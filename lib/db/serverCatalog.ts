@@ -18,6 +18,11 @@ import { getServerActiveBrands as getActiveBrands } from './brandsServer';
 import { Product, Category } from '@/types';
 import { Brand } from '@/types/admin';
 import { getVerifiedReviewStats, isStorefrontVisibleProduct } from '@/lib/utils';
+import {
+  matchesBrand,
+  matchesCategory,
+  slugifyCatalogValue,
+} from '@/lib/catalog/matching';
 
 /**
  * Projects a product down to minimal fields required by ProductCard
@@ -25,34 +30,30 @@ import { getVerifiedReviewStats, isStorefrontVisibleProduct } from '@/lib/utils'
  */
 export function projectMinimalCardProduct(p: Product): Product {
   const verifiedStats = getVerifiedReviewStats(p);
+  const safeImages = Array.isArray(p.images)
+    ? p.images
+        .filter((img) => typeof img === 'string' && img.trim().length > 0 && !(img.startsWith('data:') && img.length > 256))
+        .slice(0, 2)
+    : [];
+
   return {
     id: p.id,
     slug: p.slug,
     name: p.name,
     brand: p.brand,
-    brandId: p.brandId,
     brandSlug: p.brandSlug,
     category: p.category,
     categorySlug: p.categorySlug,
     price: Number(p.price) || 0,
-    compareAtPrice: p.compareAtPrice !== undefined ? Number(p.compareAtPrice) : undefined,
-    discountPercentage: p.discountPercentage,
-    rating: Number(p.rating) || 0,
-    reviewCount: Number(p.reviewCount) || 0,
-    approvedReviewCount: verifiedStats.count,
-    approvedRating: verifiedStats.rating,
-    images: Array.isArray(p.images) ? p.images.slice(0, 2) : [],
+    ...(p.compareAtPrice !== undefined && Number(p.compareAtPrice) > 0 ? { compareAtPrice: Number(p.compareAtPrice) } : {}),
+    ...(verifiedStats.count > 0 ? { approvedReviewCount: verifiedStats.count, approvedRating: verifiedStats.rating } : {}),
+    images: safeImages,
     stock: Number(p.stock) || 0,
-    shopStock: Number((p as any).shopStock) || 0,
-    isNew: Boolean(p.isNew),
-    isNewArrival: Boolean((p as any).isNewArrival),
-    isBestSeller: Boolean(p.isBestSeller),
-    isSale: Boolean(p.isSale),
-    featured: Boolean(p.featured),
-    trending: Boolean((p as any).trending),
-    status: p.status,
-    isActive: (p as any).isActive !== false,
-    createdAt: (p as any).createdAt,
+    ...((p as any).shopStock ? { shopStock: Number((p as any).shopStock) } : {}),
+    ...(p.isNew ? { isNew: true } : {}),
+    ...((p as any).isNewArrival ? { isNewArrival: true } : {}),
+    ...(p.isBestSeller ? { isBestSeller: true } : {}),
+    ...(p.isSale ? { isSale: true } : {}),
     description: '',
   } as Product;
 }
@@ -277,7 +278,7 @@ export async function getServerCategoryBySlug(
     const slug = (c.slug || '').trim().toLowerCase();
     const name = (c.name || '').trim().toLowerCase();
     const id = (c.id || '').trim().toLowerCase();
-    const slugifiedName = name.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    const slugifiedName = slugifyCatalogValue(c.name);
 
     return (
       slug === cleanSlug ||
@@ -287,7 +288,30 @@ export async function getServerCategoryBySlug(
     );
   });
 
-  return found || null;
+  if (found) return found;
+
+  // Virtual category fallback for local/fallback products without a categories row
+  try {
+    const localProds = getProducts().filter(isStorefrontVisibleProduct);
+    const matching = localProds.filter((p) => matchesCategory(p, cleanSlug));
+    if (matching.length > 0) {
+      const sample = matching[0];
+      const displayName = (sample.category || sample.categorySlug || cleanSlug).trim();
+      const canonicalSlug = (sample.categorySlug || slugifyCatalogValue(displayName) || cleanSlug).trim().toLowerCase();
+      return {
+        id: `virtual-cat-${canonicalSlug}`,
+        name: displayName,
+        slug: canonicalSlug,
+        image: '',
+        description: '',
+        productCount: matching.length,
+        status: 'active',
+        isActive: true,
+      };
+    }
+  } catch {}
+
+  return null;
 }
 
 /**
@@ -320,25 +344,11 @@ export async function getServerCategoryProducts(
     console.error('[serverCatalog] Local getProducts in getServerCategoryProducts error:', err);
   }
 
-  const targetName = (category.name || '').trim().toLowerCase();
-  const targetId = (category.id || '').trim().toLowerCase();
-
   const filtered = allProds.filter((p) => {
     if (!isStorefrontVisibleProduct(p)) {
       return false;
     }
-
-    const pCat = (p.category || '').trim().toLowerCase();
-    const pCatSlug = (p.categorySlug || '').trim().toLowerCase();
-    const pCatId = ((p as any).categoryId || '').toString().trim().toLowerCase();
-
-    return (
-      pCat === targetName ||
-      pCat === targetSlug ||
-      pCatSlug === targetSlug ||
-      pCatSlug === targetName ||
-      (targetId && pCatId === targetId)
-    );
+    return matchesCategory(p, category);
   });
 
   return {
@@ -390,7 +400,7 @@ export async function getServerBrandBySlug(
     const slug = (b.slug || '').trim().toLowerCase();
     const name = (b.name || '').trim().toLowerCase();
     const id = (b.id || '').trim().toLowerCase();
-    const slugifiedName = name.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    const slugifiedName = slugifyCatalogValue(b.name);
 
     return (
       slug === cleanSlug ||
@@ -400,7 +410,26 @@ export async function getServerBrandBySlug(
     );
   });
 
-  return found || null;
+  if (found) return found;
+
+  // Virtual brand fallback for local/fallback products without a brands row
+  try {
+    const localProds = getProducts().filter(isStorefrontVisibleProduct);
+    const matching = localProds.filter((p) => matchesBrand(p.brand, cleanSlug));
+    if (matching.length > 0) {
+      const displayName = (matching[0].brand || cleanSlug).trim();
+      const canonicalSlug = slugifyCatalogValue(displayName) || cleanSlug;
+      return {
+        id: `virtual-brand-${canonicalSlug}`,
+        name: displayName,
+        slug: canonicalSlug,
+        status: 'active',
+        productCount: matching.length,
+      };
+    }
+  } catch {}
+
+  return null;
 }
 
 /**
@@ -433,25 +462,11 @@ export async function getServerBrandProducts(
     console.error('[serverCatalog] Local getProducts in getServerBrandProducts error:', err);
   }
 
-  const targetName = (brand.name || '').trim().toLowerCase();
-  const targetId = (brand.id || '').trim().toLowerCase();
-
   const filtered = allProds.filter((p) => {
     if (!isStorefrontVisibleProduct(p)) {
       return false;
     }
-
-    const pBrand = (p.brand || '').trim().toLowerCase();
-    const pBrandSlug = (p.brandSlug || '').trim().toLowerCase();
-    const pBrandId = ((p as any).brandId || '').toString().trim().toLowerCase();
-
-    return (
-      pBrand === targetName ||
-      pBrand === targetSlug ||
-      pBrandSlug === targetSlug ||
-      pBrandSlug === targetName ||
-      (targetId && pBrandId === targetId)
-    );
+    return matchesBrand(p.brand, brand);
   });
 
   return {

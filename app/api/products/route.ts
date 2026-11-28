@@ -12,6 +12,7 @@ import { getCustomerSession } from '@/lib/db/customerSession';
 import { allowDevMockFallback } from '@/lib/env';
 import { getPublicCacheHeaders } from '@/lib/cacheControl';
 import { getVerifiedReviewStats, isStorefrontVisibleProduct } from '@/lib/utils';
+import { matchesCategory, matchesBrand } from '@/lib/catalog/matching';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -219,19 +220,13 @@ export async function GET(request: NextRequest) {
     }
 
     if (category && category !== 'all') {
-      const catClean = category.trim().toLowerCase();
-      devList = devList.filter(
-        (p) => p.categorySlug?.toLowerCase() === catClean || p.category?.toLowerCase() === catClean
-      );
+      devList = devList.filter((p) => matchesCategory(p, category));
     }
 
     if (brand && brand !== 'all') {
-      const brandTokens = brand.split(',').map((b) => b.trim().toLowerCase()).filter(Boolean);
-      devList = devList.filter(
-        (p) =>
-          brandTokens.includes(p.brandSlug?.toLowerCase() || '') ||
-          brandTokens.includes(p.brand?.toLowerCase() || '') ||
-          brandTokens.includes(p.brandId?.toLowerCase() || '')
+      const brandTokens = brand.split(',').map((b) => b.trim()).filter(Boolean);
+      devList = devList.filter((p) =>
+        brandTokens.some((token) => matchesBrand(p.brand, token))
       );
     }
 

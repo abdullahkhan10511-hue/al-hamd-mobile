@@ -22,6 +22,7 @@ import {
   DEFAULT_PRODUCT_IMAGE,
 } from '@/lib/utils';
 import { getCategoryPlaceholder } from '@/lib/placeholders';
+import { slugifyCatalogValue } from '@/lib/catalog/matching';
 import { useCustomerAuth } from '@/context/CustomerAuthContext';
 import { getProductEffectivePrice } from '@/lib/wholesale';
 import { buildProductInquiryWhatsAppUrl } from '@/lib/whatsapp';
@@ -146,12 +147,7 @@ export const ProductCard = React.memo(function ProductCard({
 
   const brandSlug =
     product.brandSlug ||
-    (product.brand
-      ? product.brand
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-+|-+$/g, '')
-      : '');
+    (product.brand ? slugifyCatalogValue(product.brand) : '');
 
   const showRetailStrikethrough =
     typeof product.compareAtPrice === 'number' &&
@@ -332,7 +328,7 @@ export const ProductCard = React.memo(function ProductCard({
                 data-product-price="true"
                 className="text-base sm:text-[17px] font-bold text-neutral-950 whitespace-nowrap tabular-nums leading-snug"
               >
-                {formatPrice(product.price)}
+                {Number(product.price) > 0 ? formatPrice(product.price) : 'Price on request'}
               </span>
               {showRetailStrikethrough && (
                 <span className="text-xs text-neutral-400 line-through whitespace-nowrap tabular-nums mt-0.5">

@@ -7,6 +7,9 @@ import { recordInventoryLog } from '@/lib/db/repositories/inventory';
 import { ensureSafeMediaUrls } from '../serverMedia';
 import { serverCache } from '@/lib/cache/memoryCache';
 import { isStorefrontVisibleProduct } from '@/lib/utils';
+import { matchesBrand, matchesCategory, decodeRouteParam, slugifyCatalogValue } from '@/lib/catalog/matching';
+import { getActiveProductBrandCountsFromDb, getAllBrandsFromDb } from '@/lib/db/repositories/brands';
+import { getActiveProductCategoryCountsFromDb, getAllCategoriesFromDb } from '@/lib/db/repositories/categories';
 
 export function invalidateProductCache(): void {
   serverCache.invalidate('products');
@@ -289,7 +292,7 @@ export function mapRowToProduct(
     brandId: undefined,
     brandSlug:
       (row as any).brand_slug ||
-      (row.brand ? row.brand.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') : ''),
+      (row.brand ? slugifyCatalogValue(row.brand) : ''),
     sku: row.sku || `ALH-${row.id}`,
     stock: Number(row.stock),
     shopStock: row.shop_stock !== undefined && row.shop_stock !== null ? Number(row.shop_stock) : 0,
@@ -468,6 +471,384 @@ export async function getAllProductsFromDb(): Promise<(Product & { sku: string; 
   }, 60000);
 }
 
+export interface AdminProductQueryParams {
+  search?: string;
+  category?: string;
+  brand?: string;
+  status?: string;
+  stockStatus?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  sortBy?: string;
+  page?: number;
+  limit?: number;
+  exportAll?: boolean;
+}
+
+async function buildAdminProductsWhereClause(params: AdminProductQueryParams): Promise<{
+  whereSql: string;
+  queryParams: any[];
+}> {
+  const conditions: string[] = [];
+  const queryParams: any[] = [];
+
+  if (params.search && params.search.trim().length > 0) {
+    const s = `%${params.search.trim().toLowerCase()}%`;
+    conditions.push('(LOWER(name) LIKE ? OR LOWER(sku) LIKE ? OR LOWER(brand) LIKE ? OR LOWER(slug) LIKE ?)');
+    queryParams.push(s, s, s, s);
+  }
+
+  if (params.category && params.category !== 'all') {
+    const rawCat = decodeRouteParam(params.category);
+    const catSlugSet = new Set<string>([rawCat]);
+    const catNameSet = new Set<string>([rawCat]);
+    const [catCounts, allCats] = await Promise.all([
+      getActiveProductCategoryCountsFromDb().catch(() => []),
+      getAllCategoriesFromDb().catch(() => []),
+    ]);
+    const matchedCatObj = allCats.find(
+      (c) =>
+        (c.slug || '').trim().toLowerCase() === rawCat ||
+        (c.name || '').trim().toLowerCase() === rawCat ||
+        (c.id || '').trim().toLowerCase() === rawCat
+    );
+    const matchTarget = matchedCatObj || rawCat;
+    if (matchedCatObj) {
+      if (matchedCatObj.slug) catSlugSet.add(matchedCatObj.slug.trim().toLowerCase());
+      if (matchedCatObj.name) catNameSet.add(matchedCatObj.name.trim().toLowerCase());
+    }
+    for (const entry of catCounts) {
+      if (matchesCategory({ category: entry.categoryName, categorySlug: entry.categorySlug }, matchTarget)) {
+        if (entry.categorySlug) catSlugSet.add(entry.categorySlug.trim().toLowerCase());
+        if (entry.categoryName) catNameSet.add(entry.categoryName.trim().toLowerCase());
+      }
+    }
+    const slugVals = Array.from(catSlugSet).filter(Boolean);
+    const nameVals = Array.from(catNameSet).filter(Boolean);
+    conditions.push(
+      `(TRIM(LOWER(category_slug)) IN (${slugVals.map(() => '?').join(',')}) OR TRIM(LOWER(category)) IN (${nameVals.map(() => '?').join(',')}))`
+    );
+    queryParams.push(...slugVals, ...nameVals);
+  }
+
+  if (params.brand && params.brand !== 'all') {
+    const rawBrand = decodeRouteParam(params.brand);
+    const brandMatchSet = new Set<string>([rawBrand]);
+    const [brandCounts, allBrands] = await Promise.all([
+      getActiveProductBrandCountsFromDb().catch(() => []),
+      getAllBrandsFromDb(false).catch(() => []),
+    ]);
+    const matchedBrandObj = allBrands.find(
+      (b) =>
+        (b.slug || '').trim().toLowerCase() === rawBrand ||
+        (b.name || '').trim().toLowerCase() === rawBrand ||
+        (b.id || '').trim().toLowerCase() === rawBrand
+    );
+    const matchTarget = matchedBrandObj || rawBrand;
+    if (matchedBrandObj) {
+      if (matchedBrandObj.name) brandMatchSet.add(matchedBrandObj.name.trim().toLowerCase());
+      if (matchedBrandObj.slug) brandMatchSet.add(matchedBrandObj.slug.trim().toLowerCase());
+    }
+    for (const entry of brandCounts) {
+      if (matchesBrand(entry.brandName, matchTarget)) {
+        brandMatchSet.add(entry.brandName.trim().toLowerCase());
+      }
+    }
+    const brandVals = Array.from(brandMatchSet).filter(Boolean);
+    conditions.push(`TRIM(LOWER(brand)) IN (${brandVals.map(() => '?').join(',')})`);
+    queryParams.push(...brandVals);
+  }
+
+  if (params.status && params.status !== 'all') {
+    conditions.push('LOWER(TRIM(status)) = ?');
+    queryParams.push(params.status.trim().toLowerCase());
+  }
+
+  if (params.stockStatus && params.stockStatus !== 'all') {
+    const hasShopStock = await checkHasShopStockColumn();
+    if (params.stockStatus === 'in') {
+      conditions.push(hasShopStock ? '(stock > 0 OR shop_stock > 0)' : 'stock > 0');
+    } else if (params.stockStatus === 'low') {
+      conditions.push('stock > 0 AND stock <= COALESCE(low_stock_threshold, 5)');
+    } else if (params.stockStatus === 'out') {
+      conditions.push(hasShopStock ? '(stock <= 0 AND COALESCE(shop_stock, 0) <= 0)' : 'stock <= 0');
+    }
+  }
+
+  if (typeof params.minPrice === 'number' && !isNaN(params.minPrice) && params.minPrice > 0) {
+    conditions.push('price >= ?');
+    queryParams.push(params.minPrice);
+  }
+
+  if (typeof params.maxPrice === 'number' && !isNaN(params.maxPrice) && params.maxPrice > 0) {
+    conditions.push('price <= ?');
+    queryParams.push(params.maxPrice);
+  }
+
+  return {
+    whereSql: conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '',
+    queryParams,
+  };
+}
+
+/**
+ * Server-side paginated admin product list.
+ * Runs SQL COUNT(*) + LIMIT/OFFSET, and batch-loads media/models/colors
+ * for the visible page only via WHERE product_id IN (...).
+ */
+export async function getAdminProductsPaginatedFromDb(params: AdminProductQueryParams = {}): Promise<{
+  products: (Product & { sku: string; lowStockThreshold: number; trending?: boolean; isActive?: boolean })[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  hasMore: boolean;
+}> {
+  if (!isDbConfigured()) {
+    throw new Error('Database is not configured.');
+  }
+
+  const allowedLimits = [25, 50, 100];
+  const requestedLimit = Number(params.limit) || 50;
+  const limit = params.exportAll
+    ? 5000
+    : allowedLimits.includes(requestedLimit)
+    ? requestedLimit
+    : Math.max(1, Math.min(100, requestedLimit));
+  const page = params.exportAll ? 1 : Math.max(1, Number(params.page) || 1);
+  const offset = (page - 1) * limit;
+
+  const { whereSql, queryParams } = await buildAdminProductsWhereClause(params);
+
+  let orderBySql = 'created_at DESC, id DESC';
+  switch (params.sortBy) {
+    case 'oldest':
+      orderBySql = 'created_at ASC, id ASC';
+      break;
+    case 'name-asc':
+      orderBySql = 'name ASC, id ASC';
+      break;
+    case 'name-desc':
+      orderBySql = 'name DESC, id DESC';
+      break;
+    case 'price-low':
+      orderBySql = 'price ASC, id ASC';
+      break;
+    case 'price-high':
+      orderBySql = 'price DESC, id DESC';
+      break;
+    case 'stock-low':
+      orderBySql = 'stock ASC, id ASC';
+      break;
+    case 'stock-high':
+      orderBySql = 'stock DESC, id DESC';
+      break;
+    default:
+      orderBySql = 'created_at DESC, id DESC';
+  }
+
+  const countRows = await query<RowDataPacket[]>(
+    `SELECT COUNT(*) AS total FROM products ${whereSql}`,
+    queryParams
+  );
+  const total = Number(countRows?.[0]?.total || 0);
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+
+  if (total === 0) {
+    return { products: [], total: 0, page, limit, totalPages: 1, hasMore: false };
+  }
+
+  const productRows = await query<ProductRow[]>(
+    `SELECT * FROM products ${whereSql} ORDER BY ${orderBySql} LIMIT ? OFFSET ?`,
+    [...queryParams, limit, offset]
+  );
+
+  if (!productRows || productRows.length === 0) {
+    return { products: [], total, page, limit, totalPages, hasMore: false };
+  }
+
+  const productIds = productRows.map((r) => r.id);
+  const placeholders = productIds.map(() => '?').join(',');
+
+  // Batch-load media, models, and colors for visible page only (no N+1)
+  const [modelsRows, colorsRows, mediaRows, allBrands] = await Promise.all([
+    query<RowDataPacket[]>(
+      `SELECT * FROM product_models WHERE product_id IN (${placeholders}) ORDER BY sort_order ASC`,
+      productIds
+    ),
+    query<RowDataPacket[]>(
+      `SELECT * FROM product_colors WHERE product_id IN (${placeholders}) ORDER BY sort_order ASC`,
+      productIds
+    ),
+    query<RowDataPacket[]>(
+      `SELECT * FROM product_media WHERE product_id IN (${placeholders}) ORDER BY sort_order ASC`,
+      productIds
+    ),
+    getAllBrandsFromDb(false).catch(() => []),
+  ]);
+
+  const modelsByProd = new Map<string, ProductModelVariant[]>();
+  for (const m of modelsRows) {
+    const list = modelsByProd.get(m.product_id) || [];
+    list.push({
+      id: m.id,
+      name: m.name,
+      price: Number(m.price),
+      compareAtPrice: m.compare_at_price !== null ? Number(m.compare_at_price) : undefined,
+      wholesalePrice: m.wholesale_price !== null ? Number(m.wholesale_price) : undefined,
+      superWholesalePrice: m.super_wholesale_price !== null && m.super_wholesale_price !== undefined ? Number(m.super_wholesale_price) : undefined,
+      stock: Number(m.stock),
+      shopStock: m.shop_stock !== undefined && m.shop_stock !== null ? Number(m.shop_stock) : 0,
+      sku: m.sku || undefined,
+      isActive: m.is_active !== undefined && m.is_active !== null ? Boolean(m.is_active) : true,
+      images: parseJsonField<string[]>(m.images, []),
+      videos: parseJsonField<string[]>(m.videos, []),
+    } as any);
+    modelsByProd.set(m.product_id, list);
+  }
+
+  const colorsByProd = new Map<string, ProductColorVariant[]>();
+  for (const c of colorsRows) {
+    const list = colorsByProd.get(c.product_id) || [];
+    list.push({
+      id: c.id,
+      name: c.name,
+      hex: c.hex || undefined,
+      isActive: c.is_active !== undefined && c.is_active !== null ? Boolean(c.is_active) : true,
+    });
+    colorsByProd.set(c.product_id, list);
+  }
+
+  const mediaByProd = new Map<string, ProductMediaItem[]>();
+  for (const med of mediaRows) {
+    const list = mediaByProd.get(med.product_id) || [];
+    list.push({
+      id: med.id,
+      url: med.url,
+      type: med.media_type,
+      name: med.name || undefined,
+      size: med.size || undefined,
+    });
+    mediaByProd.set(med.product_id, list);
+  }
+
+  const products = productRows.map((row) => {
+    const mapped = mapRowToProduct(
+      row,
+      modelsByProd.get(row.id) || [],
+      colorsByProd.get(row.id) || [],
+      mediaByProd.get(row.id) || [],
+      [],
+      []
+    );
+    if (mapped.brand) {
+      const matched = allBrands.find((b) => matchesBrand(mapped.brand, b));
+      if (matched?.slug) mapped.brandSlug = matched.slug;
+    }
+    return mapped;
+  });
+
+  return {
+    products,
+    total,
+    page,
+    limit,
+    totalPages,
+    hasMore: offset + products.length < total,
+  };
+}
+
+export async function bulkUpdateAdminProductsInDb(input: {
+  scope: 'selected' | 'all_matching';
+  ids?: string[];
+  filters?: AdminProductQueryParams;
+  action: 'archive' | 'restore' | 'status' | 'badge';
+  value?: Record<string, any>;
+  adminId?: string;
+  adminEmail: string;
+}): Promise<{ affected: number; productIds: string[] }> {
+  if (!isDbConfigured()) throw new Error('Database is not configured.');
+
+  let targetIds: string[] = [];
+  if (input.scope === 'selected') {
+    targetIds = Array.from(new Set((input.ids || []).map((id) => String(id).trim()).filter(Boolean)));
+    if (targetIds.length === 0) return { affected: 0, productIds: [] };
+    if (targetIds.length > 200) {
+      throw new Error('Maximum 200 products allowed per bulk request.');
+    }
+  } else {
+    const built = await buildAdminProductsWhereClause(input.filters || {});
+    const rows = await query<RowDataPacket[]>(
+      `SELECT id FROM products ${built.whereSql} LIMIT 201`,
+      built.queryParams
+    );
+    if (rows.length > 200) {
+      throw new Error('Selection exceeds the maximum of 200 products per bulk request. Please narrow your filters or select a page.');
+    }
+    targetIds = rows.map((r) => String(r.id));
+    if (targetIds.length === 0) return { affected: 0, productIds: [] };
+  }
+
+  let setSql = '';
+  const setParams: any[] = [];
+  let actionLabel = '';
+
+  if (input.action === 'archive') {
+    setSql = "status = 'archived', is_active = 0, updated_at = NOW()";
+    actionLabel = 'Bulk Archived Products';
+  } else if (input.action === 'restore') {
+    setSql = "status = 'active', is_active = 1, updated_at = NOW()";
+    actionLabel = 'Bulk Restored Products';
+  } else if (input.action === 'status') {
+    const nextStatus =
+      input.value?.status === 'inactive'
+        ? 'inactive'
+        : input.value?.status === 'archived'
+        ? 'archived'
+        : 'active';
+    const isActiveVal = nextStatus === 'active' ? 1 : 0;
+    setSql = 'status = ?, is_active = ?, updated_at = NOW()';
+    setParams.push(nextStatus, isActiveVal);
+    actionLabel = `Bulk Updated Product Status (${nextStatus})`;
+  } else if (input.action === 'badge') {
+    const colMap: Record<string, string> = {
+      isNewArrival: 'is_new_arrival',
+      isBestSeller: 'is_best_seller',
+      isSale: 'is_sale',
+      featured: 'featured',
+    };
+    const col = colMap[String(input.value?.field || '')];
+    if (!col) throw new Error('Invalid badge field.');
+    setSql = `${col} = ?, updated_at = NOW()`;
+    setParams.push(input.value?.enabled ? 1 : 0);
+    actionLabel = `Bulk Updated Product Badge (${col})`;
+  } else {
+    throw new Error('Unsupported bulk update action.');
+  }
+
+  const placeholders = targetIds.map(() => '?').join(',');
+  const result = await execute(
+    `UPDATE products SET ${setSql} WHERE id IN (${placeholders})`,
+    [...setParams, ...targetIds]
+  );
+  const affected = result.affectedRows || targetIds.length;
+
+  await logActivity({
+    adminEmail: input.adminEmail,
+    action: actionLabel,
+    target: `${affected} product(s)`,
+    details: JSON.stringify({
+      staffId: input.adminId || input.adminEmail,
+      action: input.action,
+      count: affected,
+      productIds: targetIds,
+    }),
+  });
+
+  invalidateProductCache();
+  return { affected, productIds: targetIds };
+}
+
 export interface StorefrontProductQueryParams {
   category?: string;
   brand?: string;
@@ -557,24 +938,77 @@ export async function getStorefrontProductsFromDb(params: StorefrontProductQuery
     }
   }
 
-  // Filter: category (slug or exact name)
+  // Filter: category (slug, name, or slugified name - unified matching)
   if (params.category && params.category !== 'all') {
-    const cat = params.category.trim();
-    conditions.push('(category_slug = ? OR category = ?)');
-    queryParams.push(cat.toLowerCase(), cat);
+    const rawCat = decodeRouteParam(params.category);
+    const catSlugSet = new Set<string>([rawCat]);
+    const catNameSet = new Set<string>([rawCat]);
+
+    const [catCounts, allCats] = await Promise.all([
+      getActiveProductCategoryCountsFromDb().catch(() => []),
+      getAllCategoriesFromDb().catch(() => []),
+    ]);
+
+    const matchedCatObj = allCats.find(
+      (c) =>
+        (c.slug || '').trim().toLowerCase() === rawCat ||
+        (c.name || '').trim().toLowerCase() === rawCat ||
+        (c.id || '').trim().toLowerCase() === rawCat
+    );
+    const matchTarget = matchedCatObj || rawCat;
+    if (matchedCatObj) {
+      if (matchedCatObj.slug) catSlugSet.add(matchedCatObj.slug.trim().toLowerCase());
+      if (matchedCatObj.name) catNameSet.add(matchedCatObj.name.trim().toLowerCase());
+    }
+
+    for (const entry of catCounts) {
+      if (matchesCategory({ category: entry.categoryName, categorySlug: entry.categorySlug }, matchTarget)) {
+        if (entry.categorySlug) catSlugSet.add(entry.categorySlug.trim().toLowerCase());
+        if (entry.categoryName) catNameSet.add(entry.categoryName.trim().toLowerCase());
+      }
+    }
+
+    const slugVals = Array.from(catSlugSet).filter(Boolean);
+    const nameVals = Array.from(catNameSet).filter(Boolean);
+    const slugPlaceholders = slugVals.map(() => '?').join(',');
+    const namePlaceholders = nameVals.map(() => '?').join(',');
+    conditions.push(`(TRIM(LOWER(category_slug)) IN (${slugPlaceholders}) OR TRIM(LOWER(category)) IN (${namePlaceholders}))`);
+    queryParams.push(...slugVals, ...nameVals);
   }
 
-  // Filter: brand (slug or name, single or comma-separated)
+  // Filter: brand (slug, name, or slugified name - single or comma-separated - unified matching)
   if (params.brand && params.brand !== 'all') {
-    const brands = params.brand.split(',').map((b) => b.trim()).filter(Boolean);
-    if (brands.length === 1) {
-      const brand = brands[0];
-      conditions.push('(TRIM(LOWER(brand)) = ? OR LOWER(brand) = ? OR brand = ?)');
-      queryParams.push(brand.toLowerCase().trim(), brand.toLowerCase(), brand);
-    } else if (brands.length > 1) {
-      const placeholders = brands.map(() => '?').join(',');
-      conditions.push(`(brand IN (${placeholders}) OR LOWER(brand) IN (${placeholders}))`);
-      queryParams.push(...brands, ...brands.map((b) => b.toLowerCase()));
+    const tokens = params.brand.split(',').map((b) => decodeRouteParam(b)).filter(Boolean);
+    if (tokens.length > 0) {
+      const brandMatchSet = new Set<string>(tokens);
+      const [brandCounts, allBrands] = await Promise.all([
+        getActiveProductBrandCountsFromDb().catch(() => []),
+        getAllBrandsFromDb(false).catch(() => []),
+      ]);
+
+      for (const token of tokens) {
+        const matchedBrandObj = allBrands.find(
+          (b) =>
+            (b.slug || '').trim().toLowerCase() === token ||
+            (b.name || '').trim().toLowerCase() === token ||
+            (b.id || '').trim().toLowerCase() === token
+        );
+        const matchTarget = matchedBrandObj || token;
+        if (matchedBrandObj) {
+          if (matchedBrandObj.name) brandMatchSet.add(matchedBrandObj.name.trim().toLowerCase());
+          if (matchedBrandObj.slug) brandMatchSet.add(matchedBrandObj.slug.trim().toLowerCase());
+        }
+        for (const entry of brandCounts) {
+          if (matchesBrand(entry.brandName, matchTarget)) {
+            brandMatchSet.add(entry.brandName.trim().toLowerCase());
+          }
+        }
+      }
+
+      const brandVals = Array.from(brandMatchSet).filter(Boolean);
+      const placeholders = brandVals.map(() => '?').join(',');
+      conditions.push(`TRIM(LOWER(brand)) IN (${placeholders})`);
+      queryParams.push(...brandVals);
     }
   }
 
@@ -802,6 +1236,13 @@ export async function getStorefrontProductsFromDb(params: StorefrontProductQuery
       });
     }
 
+    const allBrandsForSlug = await getAllBrandsFromDb(false).catch(() => []);
+    const resolveBrandSlug = (brandName: string | undefined, fallbackSlug: string) => {
+      if (!brandName) return fallbackSlug;
+      const matched = allBrandsForSlug.find((b) => matchesBrand(brandName, b));
+      return matched?.slug || fallbackSlug;
+    };
+
     const products = productRows.map((row) => {
       const mapped = mapRowToProduct(
         row,
@@ -811,6 +1252,7 @@ export async function getStorefrontProductsFromDb(params: StorefrontProductQuery
         bulkByProd.get(row.id) || [],
         reviewsByProd.get(row.id) || []
       );
+      mapped.brandSlug = resolveBrandSlug(mapped.brand, mapped.brandSlug || '');
       if (params.minimal) {
         const stats = reviewStatsByProd.get(row.id) || { count: 0, rating: 0 };
         return {
@@ -847,16 +1289,11 @@ export async function getStorefrontProductsFromDb(params: StorefrontProductQuery
         eligible = eligible.filter((p) => idSet.has(p.id));
       }
       if (params.category && params.category !== 'all') {
-        const cat = params.category.trim().toLowerCase();
-        eligible = eligible.filter(
-          (p) => p.categorySlug?.toLowerCase() === cat || p.category?.toLowerCase() === cat
-        );
+        eligible = eligible.filter((p) => matchesCategory(p, params.category!));
       }
       if (params.brand && params.brand !== 'all') {
-        const b = params.brand.trim().toLowerCase();
-        eligible = eligible.filter(
-          (p) => p.brandSlug?.toLowerCase() === b || p.brand?.toLowerCase() === b || p.brandId?.toLowerCase() === b
-        );
+        const tokens = params.brand.split(',').map((b) => b.trim()).filter(Boolean);
+        eligible = eligible.filter((p) => tokens.some((t) => matchesBrand(p.brand, t)));
       }
       if (params.search && params.search.trim().length >= 2) {
         const s = params.search.trim().toLowerCase();

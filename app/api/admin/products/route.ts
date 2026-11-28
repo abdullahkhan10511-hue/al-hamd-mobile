@@ -3,7 +3,11 @@ import { revalidatePath } from 'next/cache';
 import { requireAdmin } from '@/lib/db/requireAdmin';
 import { forbiddenResponse } from '@/lib/db/adminAuth';
 import { isDbConfigured } from '@/lib/db/mysql';
-import { insertProductToDb, getAllProductsFromDb } from '@/lib/db/repositories/products';
+import {
+  insertProductToDb,
+  getAllProductsFromDb,
+  getAdminProductsPaginatedFromDb,
+} from '@/lib/db/repositories/products';
 import { allowDevMockFallback } from '@/lib/env';
 import {
   sanitizeProductsForSession,
@@ -30,6 +34,65 @@ export async function GET(request: NextRequest) {
     ]);
     if (!auth.ok) return auth.response;
     const session = auth.session;
+
+    const { searchParams } = new URL(request.url);
+    const isPaginated =
+      searchParams.get('paginated') === 'true' ||
+      searchParams.has('page') ||
+      searchParams.has('limit') ||
+      searchParams.get('export') === 'true';
+
+    if (isPaginated) {
+      if (!isDbConfigured()) {
+        if (process.env.NODE_ENV !== 'production' && allowDevMockFallback()) {
+          const { getDevProducts } = await import('@/lib/db/serverDevStorage');
+          const devAll = sanitizeProductsForSession(getDevProducts(), session);
+          return NextResponse.json({
+            success: true,
+            products: devAll,
+            total: devAll.length,
+            page: 1,
+            limit: devAll.length || 50,
+            totalPages: 1,
+            hasMore: false,
+          });
+        }
+        return NextResponse.json(
+          { success: false, error: 'Database is not configured in production.' },
+          { status: 503 }
+        );
+      }
+
+      const page = parseInt(searchParams.get('page') || '1', 10);
+      const limit = parseInt(searchParams.get('limit') || '50', 10);
+      const minPriceRaw = searchParams.get('minPrice');
+      const maxPriceRaw = searchParams.get('maxPrice');
+
+      const res = await getAdminProductsPaginatedFromDb({
+        search: searchParams.get('search') || searchParams.get('q') || undefined,
+        category: searchParams.get('category') || undefined,
+        brand: searchParams.get('brand') || undefined,
+        status: searchParams.get('status') || undefined,
+        stockStatus: searchParams.get('stockStatus') || undefined,
+        minPrice: minPriceRaw ? parseFloat(minPriceRaw) : undefined,
+        maxPrice: maxPriceRaw ? parseFloat(maxPriceRaw) : undefined,
+        sortBy: searchParams.get('sort') || 'newest',
+        page: isNaN(page) ? 1 : page,
+        limit: isNaN(limit) ? 50 : limit,
+        exportAll: searchParams.get('export') === 'true',
+      });
+
+      const products = sanitizeProductsForSession(res.products, session);
+      return NextResponse.json({
+        success: true,
+        products,
+        total: res.total,
+        page: res.page,
+        limit: res.limit,
+        totalPages: res.totalPages,
+        hasMore: res.hasMore,
+      });
+    }
 
     let rawProducts: any[] = [];
     if (isDbConfigured()) {

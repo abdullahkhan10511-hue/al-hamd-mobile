@@ -119,6 +119,7 @@ function SearchContent() {
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [totalCount, setTotalCount] = useState<number>(0);
   const [hasMore, setHasMore] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const inFlightAbortRef = useRef<AbortController | null>(null);
@@ -132,6 +133,8 @@ function SearchContent() {
 
     if (isAppending) {
       setIsLoadingMore(true);
+    } else {
+      setIsLoading(true);
     }
     setFetchError(null);
     try {
@@ -173,7 +176,10 @@ function SearchContent() {
       console.error('[SearchPage] Error fetching search results:', err);
       setFetchError('Connection error while loading results. Tap to retry.');
     } finally {
-      setIsLoadingMore(false);
+      if (inFlightAbortRef.current === abortCtrl && !abortCtrl.signal.aborted) {
+        setIsLoading(false);
+        setIsLoadingMore(false);
+      }
     }
   };
 
@@ -495,6 +501,24 @@ function SearchContent() {
                 <ArrowRight className="w-3.5 h-3.5" />
               </Link>
             </div>
+          </div>
+        ) : isLoading ? (
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-3.5 sm:gap-5">
+            {Array.from({ length: 8 }).map((_, idx) => (
+              <div key={idx} className="rounded-2xl border border-neutral-200/70 bg-neutral-50 aspect-[3/4] animate-pulse" />
+            ))}
+          </div>
+        ) : fetchError && matchingProducts.length === 0 ? (
+          <div className="py-16 text-center rounded-3xl border border-rose-200 bg-rose-50/60 p-8 max-w-lg mx-auto">
+            <h3 className="text-base font-bold text-neutral-900">Unable to load search results</h3>
+            <p className="text-xs text-rose-700 mt-1">{fetchError}</p>
+            <button
+              type="button"
+              onClick={() => fetchSearchResults(1, false)}
+              className="mt-4 px-5 py-2.5 bg-neutral-950 text-white rounded-full text-xs font-semibold hover:bg-neutral-800 transition-colors cursor-pointer"
+            >
+              Retry
+            </button>
           </div>
         ) : matchingProducts.length === 0 ? (
           /* Zero Results State */

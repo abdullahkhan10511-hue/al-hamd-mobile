@@ -28,6 +28,7 @@ import {
   MessageCircle,
 } from 'lucide-react';
 import { getProductBySlug } from '@/lib/db/products';
+import { slugifyCatalogValue } from '@/lib/catalog/matching';
 import { useCart } from '@/context/CartContext';
 import { useWishlist } from '@/context/WishlistContext';
 import { StarRating } from '@/components/ui/StarRating';
@@ -572,7 +573,7 @@ export function ProductDetailClient({
             <>
               <BreadcrumbChevron className="w-3.5 h-3.5 shrink-0" />
               <Link
-                href={`/brand/${(product.brandSlug || product.brand).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                href={`/brand/${product.brandSlug || slugifyCatalogValue(product.brand)}`}
                 className="hover:text-neutral-950 transition-colors"
               >
                 {product.brand}

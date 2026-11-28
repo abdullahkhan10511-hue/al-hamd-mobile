@@ -108,6 +108,28 @@ export default async function HomePage() {
     .filter((s) => s.enabled)
     .sort((a, b) => a.order - b.order);
 
+  const minimalCategoriesForGrid = allCategories.map((c) => ({
+    id: c.id,
+    name: c.name,
+    slug: c.slug,
+    image: '',
+    description: '',
+    productCount: c.productCount ?? 0,
+    status: c.status,
+    isActive: c.isActive,
+  }));
+
+  const minimalCategoriesForMarquee = allCategories.map((c) => ({
+    id: c.id,
+    name: c.name,
+    slug: c.slug,
+    image: c.image,
+    description: '',
+    productCount: c.productCount ?? 0,
+    status: c.status,
+    isActive: c.isActive,
+  }));
+
   const renderSection = (sectionId: string) => {
     switch (sectionId) {
       case 'hero':
@@ -118,7 +140,7 @@ export default async function HomePage() {
         return (
           <ShopByCategories
             key="categories"
-            initialCategories={allCategories}
+            initialCategories={minimalCategoriesForMarquee}
             settings={animSettingsRes?.settings?.categories}
           />
         );
@@ -146,7 +168,7 @@ export default async function HomePage() {
             key="all-products"
             initialProducts={homepageData.products}
             initialTotal={homepageData.total}
-            initialCategories={allCategories}
+            initialCategories={minimalCategoriesForGrid}
             excludedProductIds={excludedProductIds}
           />
         );

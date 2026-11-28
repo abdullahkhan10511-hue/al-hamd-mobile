@@ -4,6 +4,7 @@ import { Brand } from '@/types/admin';
 import { RowDataPacket } from 'mysql2/promise';
 import { ensureSafeMediaUrl } from '../serverMedia';
 import { serverCache } from '@/lib/cache/memoryCache';
+import { slugifyCatalogValue, matchesBrand, decodeRouteParam } from '@/lib/catalog/matching';
 
 export function invalidateBrandCache(): void {
   serverCache.invalidate('brands');
@@ -71,11 +72,29 @@ function mapRowToBrand(row: BrandRow): Brand {
 }
 
 export function generateBrandSlug(name: string): string {
-  return (name || '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+  return slugifyCatalogValue(name);
+}
+
+/**
+ * Fetches distinct active product brand strings and counts in a single grouped query (cached 60s).
+ * Used by both brand counts and virtual brand resolution so counts == listings everywhere.
+ */
+export async function getActiveProductBrandCountsFromDb(): Promise<Array<{ brandName: string; count: number }>> {
+  if (!isDbConfigured()) return [];
+  return serverCache.getOrSet('brands:product-counts', async () => {
+    const rows = await query<RowDataPacket[]>(
+      `SELECT TRIM(brand) AS brand_name, COUNT(*) AS cnt
+       FROM products
+       WHERE brand IS NOT NULL AND TRIM(brand) != ''
+         AND (status = 'active' OR status IS NULL OR (LOWER(status) != 'inactive' AND LOWER(status) != 'archived' AND LOWER(status) != 'draft' AND LOWER(status) != 'hidden'))
+         AND (is_active = 1 OR is_active IS NULL)
+       GROUP BY TRIM(brand)`
+    );
+    return (rows || []).map((r) => ({
+      brandName: String(r.brand_name || '').trim(),
+      count: Number(r.cnt || 0),
+    }));
+  }, 60000);
 }
 
 /**
@@ -90,40 +109,41 @@ export async function getAllBrandsFromDb(activeOnly = false): Promise<Brand[]> {
     await ensureBrandOrderSchema().catch(() => {});
 
     const whereClause = activeOnly ? "WHERE b.status = 'active'" : '';
-    const productCountSubquery = `(SELECT COUNT(*) FROM products p 
-      WHERE (TRIM(LOWER(p.brand)) = TRIM(LOWER(b.name)) OR TRIM(LOWER(p.brand)) = TRIM(LOWER(b.slug)))
-      AND (p.status = 'active' OR p.status IS NULL OR (LOWER(p.status) != 'inactive' AND LOWER(p.status) != 'archived' AND LOWER(p.status) != 'draft' AND LOWER(p.status) != 'hidden'))
-      AND (p.is_active = 1 OR p.is_active IS NULL)) AS product_count`;
+    let rows: BrandRow[] = [];
     try {
-      const rows = await query<BrandRow[]>(
-        `SELECT b.*,
-          ${productCountSubquery}
+      rows = await query<BrandRow[]>(
+        `SELECT b.*, 0 AS product_count
          FROM brands b
          ${whereClause}
          ORDER BY b.sort_order ASC, b.name ASC`
       );
-
-      if (!rows || rows.length === 0) {
-        return [];
-      }
-
-      return rows.map(mapRowToBrand);
     } catch {
-      // Fallback if sort_order column does not exist yet
-      const rows = await query<BrandRow[]>(
-        `SELECT b.*,
-          ${productCountSubquery}
+      rows = await query<BrandRow[]>(
+        `SELECT b.*, 0 AS product_count
          FROM brands b
          ${whereClause}
          ORDER BY b.name ASC`
       );
-
-      if (!rows || rows.length === 0) {
-        return [];
-      }
-
-      return rows.map(mapRowToBrand);
     }
+
+    if (!rows || rows.length === 0) {
+      return [];
+    }
+
+    const brandCounts = await getActiveProductBrandCountsFromDb().catch(() => []);
+
+    return rows.map((row) => {
+      const brand = mapRowToBrand(row);
+      const canonicalSlug = brand.slug || slugifyCatalogValue(brand.name);
+      const count = brandCounts.reduce((sum, entry) => {
+        return matchesBrand(entry.brandName, { name: brand.name, slug: canonicalSlug }) ? sum + entry.count : sum;
+      }, 0);
+      return {
+        ...brand,
+        slug: canonicalSlug,
+        productCount: count,
+      };
+    });
   }, 60000);
 }
 
@@ -150,25 +170,49 @@ export async function getBrandByIdFromDb(id: string): Promise<Brand | null> {
 }
 
 /**
- * Returns a single brand by its URL slug (or name fallback).
+ * Returns a single brand by its URL slug (or name / slugified name / virtual product brand fallback).
  */
 export async function getBrandBySlugFromDb(slug: string): Promise<Brand | null> {
   if (!slug) return null;
-  const cleanSlug = slug.trim().toLowerCase();
+  const cleanSlug = decodeRouteParam(slug);
+  if (!cleanSlug) return null;
 
   if (!isDbConfigured()) {
     throw new Error('Database is not configured.');
   }
 
-  const rows = await query<BrandRow[]>(
-    `SELECT b.*,
-      (SELECT COUNT(*) FROM products p WHERE (TRIM(LOWER(p.brand)) = TRIM(LOWER(b.name)) OR TRIM(LOWER(p.brand)) = TRIM(LOWER(b.slug))) AND p.status != 'archived' AND p.is_active = 1) AS product_count
-     FROM brands b WHERE b.slug = ? OR b.id = ? OR LOWER(b.name) = ? LIMIT 1`,
-    [cleanSlug, cleanSlug, cleanSlug]
-  );
+  const allBrands = await getAllBrandsFromDb(false);
+  const direct = allBrands.find((b) => {
+    const bSlug = (b.slug || '').trim().toLowerCase();
+    const bName = (b.name || '').trim().toLowerCase();
+    const bId = (b.id || '').trim().toLowerCase();
+    return (
+      bSlug === cleanSlug ||
+      bName === cleanSlug ||
+      bId === cleanSlug ||
+      slugifyCatalogValue(b.name) === cleanSlug ||
+      slugifyCatalogValue(bSlug) === cleanSlug
+    );
+  });
+  if (direct) return direct;
 
-  if (!rows || rows.length === 0) return null;
-  return mapRowToBrand(rows[0]);
+  // Virtual brand fallback: if products.brand exists without a row in brands table
+  const brandCounts = await getActiveProductBrandCountsFromDb().catch(() => []);
+  const matchingEntries = brandCounts.filter((e) => matchesBrand(e.brandName, cleanSlug));
+  if (matchingEntries.length > 0) {
+    const primaryName = matchingEntries[0].brandName;
+    const totalCount = matchingEntries.reduce((sum, e) => sum + e.count, 0);
+    const canonicalSlug = slugifyCatalogValue(primaryName) || cleanSlug;
+    return {
+      id: `virtual-brand-${canonicalSlug}`,
+      name: primaryName,
+      slug: canonicalSlug,
+      status: 'active',
+      productCount: totalCount,
+    };
+  }
+
+  return null;
 }
 
 /**

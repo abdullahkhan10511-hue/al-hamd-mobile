@@ -6,6 +6,7 @@ import { logActivity } from '@/lib/db/repositories/activity';
 import { deduplicateCategoriesById } from '@/lib/utils';
 import { ensureSafeMediaUrl } from '../serverMedia';
 import { serverCache } from '@/lib/cache/memoryCache';
+import { slugifyCatalogValue, matchesCategory, decodeRouteParam } from '@/lib/catalog/matching';
 
 export function invalidateCategoryCache(): void {
   serverCache.invalidate('categories');
@@ -43,6 +44,47 @@ function mapRowToCategory(row: CategoryRow & { live_product_count?: number }): C
   };
 }
 
+/**
+ * Fetches grouped active product category pairs and counts using canonical matching rules.
+ */
+export async function getActiveProductCategoryCountsFromDb(collectionFilter?: {
+  isBestSeller?: boolean;
+  isNewArrival?: boolean;
+  isSale?: boolean;
+}): Promise<Array<{ categoryName: string; categorySlug: string; count: number }>> {
+  if (!isDbConfigured()) return [];
+  const cacheKey = collectionFilter?.isBestSeller
+    ? 'categories:prod-counts:best'
+    : collectionFilter?.isNewArrival
+    ? 'categories:prod-counts:new'
+    : collectionFilter?.isSale
+    ? 'categories:prod-counts:sale'
+    : 'categories:prod-counts:all';
+
+  return serverCache.getOrSet(cacheKey, async () => {
+    let flagClause = '';
+    if (collectionFilter?.isBestSeller) flagClause = ' AND is_best_seller = 1';
+    else if (collectionFilter?.isNewArrival) flagClause = ' AND is_new_arrival = 1';
+    else if (collectionFilter?.isSale) flagClause = ' AND is_sale = 1';
+
+    const rows = await query<RowDataPacket[]>(
+      `SELECT TRIM(COALESCE(category, '')) AS cat_name,
+              TRIM(COALESCE(category_slug, '')) AS cat_slug,
+              COUNT(*) AS cnt
+       FROM products
+       WHERE (status = 'active' OR status IS NULL OR (LOWER(status) != 'inactive' AND LOWER(status) != 'archived' AND LOWER(status) != 'draft' AND LOWER(status) != 'hidden'))
+         AND (is_active = 1 OR is_active IS NULL)
+         ${flagClause}
+       GROUP BY TRIM(COALESCE(category, '')), TRIM(COALESCE(category_slug, ''))`
+    );
+    return (rows || []).map((r) => ({
+      categoryName: String(r.cat_name || '').trim(),
+      categorySlug: String(r.cat_slug || '').trim(),
+      count: Number(r.cnt || 0),
+    }));
+  }, 60000);
+}
+
 export async function getAllCategoriesFromDb(collectionFilter?: {
   isBestSeller?: boolean;
   isNewArrival?: boolean;
@@ -61,38 +103,31 @@ export async function getAllCategoriesFromDb(collectionFilter?: {
     : 'categories:all';
 
   return serverCache.getOrSet(cacheKey, async () => {
-    let flagClause = '';
-    if (collectionFilter?.isBestSeller) {
-      flagClause = ' AND p.is_best_seller = 1';
-    } else if (collectionFilter?.isNewArrival) {
-      flagClause = ' AND p.is_new_arrival = 1';
-    } else if (collectionFilter?.isSale) {
-      flagClause = ' AND p.is_sale = 1';
-    }
+    const rows = await query<CategoryRow[]>(
+      'SELECT * FROM categories ORDER BY sort_order ASC, name ASC'
+    );
+    const catCounts = await getActiveProductCategoryCountsFromDb(collectionFilter).catch(() => []);
 
-    try {
-      const rows = await query<CategoryRow[]>(
-        `SELECT c.*,
-          (SELECT COUNT(*) FROM products p
-           WHERE (p.category_slug = c.slug OR p.category = c.name OR p.category = c.id)
-           AND (p.status = 'active' OR p.status IS NULL OR (LOWER(p.status) != 'inactive' AND LOWER(p.status) != 'archived' AND LOWER(p.status) != 'draft' AND LOWER(p.status) != 'hidden'))
-           AND (p.is_active = 1 OR p.is_active IS NULL)
-           ${flagClause}
-          ) AS live_product_count
-         FROM categories c
-         ORDER BY c.sort_order ASC, c.name ASC`
-      );
-      let list = rows.map(mapRowToCategory);
-      if (collectionFilter?.isBestSeller || collectionFilter?.isNewArrival || collectionFilter?.isSale) {
-        list = list.filter((c) => (c.productCount || 0) > 0);
-      }
-      return deduplicateCategoriesById(list);
-    } catch {
-      const rows = await query<CategoryRow[]>(
-        'SELECT * FROM categories ORDER BY sort_order ASC, name ASC'
-      );
-      return deduplicateCategoriesById(rows.map(mapRowToCategory));
+    let list = rows.map((row) => {
+      const cat = mapRowToCategory(row);
+      const count = catCounts.reduce((sum, entry) => {
+        return matchesCategory(
+          { category: entry.categoryName, categorySlug: entry.categorySlug },
+          cat
+        )
+          ? sum + entry.count
+          : sum;
+      }, 0);
+      return {
+        ...cat,
+        productCount: count,
+      };
+    });
+
+    if (collectionFilter?.isBestSeller || collectionFilter?.isNewArrival || collectionFilter?.isSale) {
+      list = list.filter((c) => (c.productCount || 0) > 0);
     }
+    return deduplicateCategoriesById(list);
   }, 60000);
 }
 
@@ -117,15 +152,48 @@ export async function getCategoryBySlugFromDb(slug: string): Promise<Category | 
     throw new Error('Database is not configured.');
   }
 
-  const cleanSlug = slug.trim().toLowerCase();
-  return serverCache.getOrSet(`categories:slug:${cleanSlug}`, async () => {
-    const rows = await query<CategoryRow[]>(
-      'SELECT * FROM categories WHERE LOWER(TRIM(slug)) = ? OR LOWER(TRIM(id)) = ? OR LOWER(TRIM(name)) = ? LIMIT 1',
-      [cleanSlug, cleanSlug, cleanSlug]
-    );
+  const cleanSlug = decodeRouteParam(slug);
+  if (!cleanSlug) return null;
 
-    if (!rows || rows.length === 0) return null;
-    return mapRowToCategory(rows[0]);
+  return serverCache.getOrSet(`categories:slug:${cleanSlug}`, async () => {
+    const allCats = await getAllCategoriesFromDb();
+    const direct = allCats.find((c) => {
+      const cSlug = (c.slug || '').trim().toLowerCase();
+      const cName = (c.name || '').trim().toLowerCase();
+      const cId = (c.id || '').trim().toLowerCase();
+      return (
+        cSlug === cleanSlug ||
+        cName === cleanSlug ||
+        cId === cleanSlug ||
+        slugifyCatalogValue(c.name) === cleanSlug ||
+        slugifyCatalogValue(cSlug) === cleanSlug
+      );
+    });
+    if (direct) return direct;
+
+    // Virtual category fallback: if products have category/category_slug without a row in categories table
+    const catCounts = await getActiveProductCategoryCountsFromDb().catch(() => []);
+    const matchingEntries = catCounts.filter((e) =>
+      matchesCategory({ category: e.categoryName, categorySlug: e.categorySlug }, cleanSlug)
+    );
+    if (matchingEntries.length > 0) {
+      const primary = matchingEntries[0];
+      const displayName = primary.categoryName || primary.categorySlug || cleanSlug;
+      const canonicalSlug = primary.categorySlug || slugifyCatalogValue(displayName) || cleanSlug;
+      const totalCount = matchingEntries.reduce((sum, e) => sum + e.count, 0);
+      return {
+        id: `virtual-cat-${canonicalSlug}`,
+        name: displayName,
+        slug: canonicalSlug,
+        image: '',
+        description: '',
+        productCount: totalCount,
+        status: 'active',
+        isActive: true,
+      };
+    }
+
+    return null;
   }, 60000);
 }
 

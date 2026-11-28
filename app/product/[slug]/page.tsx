@@ -7,6 +7,7 @@ import {
 } from '@/lib/db/serverCatalog';
 import { ProductDetailClient } from '@/components/products/ProductDetailClient';
 import { DEFAULT_PRODUCT_IMAGE } from '@/lib/utils';
+import { sanitizeProductsForPublic } from '@/lib/productSanitizer';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -106,7 +107,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
       '@type': 'Offer',
       url: productUrl,
       priceCurrency: 'PKR',
-      price: product.price,
+      ...(Number(product.price) > 0 ? { price: Number(product.price) } : {}),
       availability: 'https://schema.org/InStock',
       itemCondition: 'https://schema.org/NewCondition',
       seller: {
@@ -125,6 +126,10 @@ export default async function ProductDetailPage({ params }: PageProps) {
       : {}),
   };
 
+  // Strip wholesale/super-wholesale prices from SSR RSC payload
+  const safeProduct = sanitizeProductsForPublic([product], 'RETAIL')[0];
+  const safeRelatedProducts = sanitizeProductsForPublic(relatedProducts, 'RETAIL');
+
   return (
     <>
       {/* JSON-LD Structured Data for Search Engines */}
@@ -135,8 +140,8 @@ export default async function ProductDetailPage({ params }: PageProps) {
 
       {/* Interactive Product Details with Server Hydrated Initial Data */}
       <ProductDetailClient
-        initialProduct={product}
-        initialRelatedProducts={relatedProducts}
+        initialProduct={safeProduct}
+        initialRelatedProducts={safeRelatedProducts}
       />
     </>
   );
