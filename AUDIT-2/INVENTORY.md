@@ -172,3 +172,4 @@ Generated without modifying application code.
 | `lib/db/staff.ts:318-790` | `admin_users`, `alhamd_active_admin` (`localStorage`) | **SAFE TO REMOVE** (legacy client-side staff storage) |
 | `lib/db/storage.ts:55-85` | Generic `STORAGE_PREFIX` `localStorage` wrapper | **KEEP** (used by legacy/dev fallbacks) |
 | `scripts/apply-fixes.js:12-13` | `alhamd_admin_token` / `alhamd_admin_session` | **SAFE TO REMOVE** (file is unused) |
+

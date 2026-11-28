@@ -11,6 +11,7 @@
     "db:migrate": "node scripts/migrations/migrate.js",
     "db:import": "npx tsx scripts/migrations/import-data.ts",
     "db:test": "node scripts/migrations/test-db.js",
+    "verify:all": "node scripts/verify-all.mjs",
     "verify:step1": "node scripts/verify-step1.mjs",
     "verify:step2": "node scripts/verify-step2.mjs",
     "verify:step3": "node scripts/verify-step3.mjs",

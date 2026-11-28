@@ -28,12 +28,8 @@ interface CustomerRow extends RowDataPacket {
   updated_at: string;
 }
 
-export type SanitizedCustomer = Omit<Customer, 'passwordHash' | 'passwordSalt'>;
-
-export function sanitizeCustomer(customer: Customer): SanitizedCustomer {
-  const { passwordHash, passwordSalt, ...safe } = customer;
-  return safe;
-}
+import { sanitizeCustomer, type SanitizedCustomer } from '@/lib/customerSanitizer';
+export { sanitizeCustomer, type SanitizedCustomer };
 
 export function hashCustomerPassword(password: string, salt: string): string {
   return crypto

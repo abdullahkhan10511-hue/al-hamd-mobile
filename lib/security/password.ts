@@ -361,10 +361,6 @@ export async function verifyUserPasswordUnified(
         upgraded = true;
       }
     }
-
-    if (upgraded) {
-      console.log(`[SECURITY] Successfully auto-upgraded password hash to scrypt for account`);
-    }
   } catch (err: any) {
     // Fail open for login: Never fail a valid user login if the background upgrade write fails
     console.warn(`[SECURITY WARN] Automatic password upgrade write encountered an issue: ${err?.message || 'unknown error'}`);

@@ -23,12 +23,8 @@ import {
 const DATA_DIR = getDataDir();
 const CUSTOMERS_FILE = path.join(DATA_DIR, 'customers.json');
 
-export type SanitizedCustomer = Omit<Customer, 'passwordHash' | 'passwordSalt'>;
-
-export function sanitizeCustomer(customer: Customer): SanitizedCustomer {
-  const { passwordHash: _passwordHash, passwordSalt: _passwordSalt, ...safe } = customer;
-  return safe;
-}
+import { sanitizeCustomer, type SanitizedCustomer } from '@/lib/customerSanitizer';
+export { sanitizeCustomer, type SanitizedCustomer };
 
 export const INITIAL_CUSTOMERS: Customer[] = [
   {

@@ -6,6 +6,7 @@ import { getCustomerSession } from '@/lib/db/customerSession';
 import { getServerCustomerById } from '@/lib/db/customers-server';
 import { readPersistentPaymentConfig, computeAllowedCustomerTypes } from '@/lib/db/paymentMethodsStorage';
 import { seedOrders } from '@/lib/db/seed';
+import { allowDevMockFallback } from '@/lib/env';
 import { checkRateLimit, getClientIp, createRateLimitResponse } from '@/lib/rateLimit';
 import { assertSameOrigin, createCsrfForbiddenResponse } from '@/lib/security/csrf';
 
@@ -26,7 +27,10 @@ export async function GET(request: NextRequest) {
     }
 
     if (!isDbConfigured()) {
-      return NextResponse.json({ success: true, count: seedOrders.length, orders: seedOrders });
+      if (process.env.NODE_ENV !== 'production' && allowDevMockFallback()) {
+        return NextResponse.json({ success: true, count: seedOrders.length, orders: seedOrders });
+      }
+      return NextResponse.json({ success: false, error: 'Database is not configured.' }, { status: 503 });
     }
 
     const { searchParams } = new URL(request.url);

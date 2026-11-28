@@ -6,14 +6,8 @@ import { generateSalt, hashCustomerPassword, verifyCustomerPassword } from '../c
 
 const STORAGE_KEY = 'customers';
 
-export type SanitizedCustomer = Omit<Customer, 'passwordHash' | 'passwordSalt'>;
-
-export function sanitizeCustomer(customer: Customer): SanitizedCustomer {
-  const safe = { ...customer };
-  delete (safe as Partial<Customer>).passwordHash;
-  delete (safe as Partial<Customer>).passwordSalt;
-  return safe;
-}
+import { sanitizeCustomer, type SanitizedCustomer } from '@/lib/customerSanitizer';
+export { sanitizeCustomer, type SanitizedCustomer };
 
 const seedCustomers: Customer[] = [
   {

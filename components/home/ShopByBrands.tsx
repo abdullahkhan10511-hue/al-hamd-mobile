@@ -147,7 +147,11 @@ export function ShopByBrands({
       let loaded = getActiveBrands();
       setBrands(loaded ? loaded.filter((b) => b.status === 'active') : []);
     } catch {
-      setBrands(seedBrands.filter((b) => b.status === 'active'));
+      setBrands(
+        process.env.NODE_ENV !== 'production'
+          ? seedBrands.filter((b) => b.status === 'active')
+          : []
+      );
     } finally {
       setIsLoaded(true);
     }

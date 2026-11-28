@@ -16,6 +16,7 @@ import {
   reorderPersistentHomepageVideos,
 } from '@/lib/db/homepageVideosStorage';
 import { seedHomepageVideos } from '@/lib/db/homepageVideos';
+import { allowDevMockFallback } from '@/lib/env';
 import { HomepageVideo } from '@/types/admin';
 import { getAdminSessionAsync, hasAdminPermission } from '@/lib/db/adminAuth';
 
@@ -82,8 +83,14 @@ export async function GET(request: NextRequest) {
       }
     );
   } catch (err: any) {
+    const devFallback = process.env.NODE_ENV !== 'production' && allowDevMockFallback();
     return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to load homepage videos', items: seedHomepageVideos, videos: seedHomepageVideos },
+      {
+        success: false,
+        error: err?.message || 'Failed to load homepage videos',
+        items: devFallback ? seedHomepageVideos : [],
+        videos: devFallback ? seedHomepageVideos : [],
+      },
       { status: 500 }
     );
   }

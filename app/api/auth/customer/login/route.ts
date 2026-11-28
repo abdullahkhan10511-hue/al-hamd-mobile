@@ -13,7 +13,7 @@ import {
 import { getStaffByEmail, INITIAL_STAFF_USERS } from '@/lib/db/staff';
 import { isKnownWeakHash } from '@/lib/security/knownWeakHashes';
 import { verifyPassword } from '@/lib/crypto';
-import { canAccessAdminRoute } from '@/lib/db/admins';
+import { canAccessAdminRoute } from '@/lib/permissions';
 import { ROLE_DEFAULT_PERMISSIONS, ALL_PERMISSION_KEYS } from '@/lib/constants/permissions';
 import { createSignedSessionToken, createSignedCustomerToken } from '@/lib/db/sessionToken';
 import { StaffUser } from '@/types/admin';
