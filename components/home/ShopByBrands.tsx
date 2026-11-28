@@ -144,7 +144,7 @@ export function ShopByBrands({
 
   const loadBrands = useCallback(() => {
     try {
-      let loaded = getActiveBrands();
+      const loaded = getActiveBrands();
       setBrands(loaded ? loaded.filter((b) => b.status === 'active') : []);
     } catch {
       setBrands(

@@ -1,3 +1,4 @@
+import { assertSameOrigin, createCsrfForbiddenResponse } from '@/lib/security/csrf';
 import { NextRequest, NextResponse } from 'next/server';
 import path from 'path';
 import { saveMediaBuffer, validateUploadedFileBuffer } from '@/lib/mediaStorage';
@@ -9,6 +10,9 @@ const MAX_VIDEO_SIZE_BYTES = 50 * 1024 * 1024; // 50MB
 
 export async function POST(request: NextRequest) {
   try {
+    if (!assertSameOrigin(request)) {
+      return createCsrfForbiddenResponse();
+    }
     const session = await getAdminSessionAsync(request);
     if (!session) {
       return NextResponse.json(

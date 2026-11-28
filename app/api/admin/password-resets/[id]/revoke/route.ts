@@ -1,3 +1,4 @@
+import { assertSameOrigin, createCsrfForbiddenResponse } from '@/lib/security/csrf';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminSessionAsync } from '@/lib/db/adminAuth';
 import { revokeResetToken } from '@/lib/db/repositories/passwordReset';
@@ -7,6 +8,9 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    if (!assertSameOrigin(request)) {
+      return createCsrfForbiddenResponse();
+    }
     const session = await getAdminSessionAsync(request);
     if (!session) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });

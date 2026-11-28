@@ -1,3 +1,4 @@
+import { assertSameOrigin, createCsrfForbiddenResponse } from '@/lib/security/csrf';
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { isDbConfigured } from '@/lib/db/mysql';
@@ -98,6 +99,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    if (!assertSameOrigin(request)) {
+      return createCsrfForbiddenResponse();
+    }
     const session = await getAdminSessionAsync(request);
     if (!session) {
       return NextResponse.json(

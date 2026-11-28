@@ -1,3 +1,4 @@
+import { assertSameOrigin, createCsrfForbiddenResponse } from '@/lib/security/csrf';
 import { NextRequest, NextResponse } from 'next/server';
 import { isDbConfigured } from '@/lib/db/mysql';
 import { getBillSettingsFromDb, updateBillSettingsInDb } from '@/lib/db/repositories/settings';
@@ -98,6 +99,9 @@ export async function GET(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
+    if (!assertSameOrigin(request)) {
+      return createCsrfForbiddenResponse();
+    }
     const session = await getAdminSessionAsync(request);
 
     if (!session) {
@@ -176,5 +180,8 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  return PUT(request);
+  
+    if (!assertSameOrigin(request)) {
+      return createCsrfForbiddenResponse();
+    }return PUT(request);
 }

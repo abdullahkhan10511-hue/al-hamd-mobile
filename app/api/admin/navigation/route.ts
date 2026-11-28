@@ -1,3 +1,4 @@
+import { assertSameOrigin, createCsrfForbiddenResponse } from '@/lib/security/csrf';
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { getAdminSessionAsync, hasAdminPermission } from '@/lib/db/adminAuth';
@@ -41,7 +42,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await getAdminSessionAsync(request);
+  
+    if (!assertSameOrigin(request)) {
+      return createCsrfForbiddenResponse();
+    }const session = await getAdminSessionAsync(request);
   if (!session) {
     return NextResponse.json(
       { success: false, error: 'Unauthorized: Admin session required.' },

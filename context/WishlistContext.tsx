@@ -20,15 +20,22 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
   const [hasHydrated, setHasHydrated] = useState(false);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem('al_hamd_wishlist');
-      if (saved) {
-        setWishlist(JSON.parse(saved));
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      try {
+        const saved = localStorage.getItem('al_hamd_wishlist');
+        if (saved) {
+          setWishlist(JSON.parse(saved));
+        }
+      } catch (e) {
+        console.error('Failed to load wishlist from storage', e);
       }
-    } catch (e) {
-      console.error('Failed to load wishlist from storage', e);
-    }
-    setHasHydrated(true);
+      setHasHydrated(true);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {

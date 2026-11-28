@@ -1,4 +1,4 @@
-// @ts-nocheck — @playwright/test is an external test-runner dependency invoked via `npx playwright test`
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { test, expect } from '@playwright/test';
 
 const BASE_URL = process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3000';

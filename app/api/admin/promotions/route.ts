@@ -1,3 +1,4 @@
+import { assertSameOrigin, createCsrfForbiddenResponse } from '@/lib/security/csrf';
 import { NextRequest, NextResponse } from 'next/server';
 import { getPromoCodes, createPromoCode } from '@/lib/db/promotions';
 import { getAllPromoCodesFromDb, insertPromoCodeToDb } from '@/lib/db/repositories/promotions';
@@ -60,6 +61,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    if (!assertSameOrigin(request)) {
+      return createCsrfForbiddenResponse();
+    }
     const session = await getAdminSessionAsync(request);
     if (!session) {
       return unauthorizedResponse();

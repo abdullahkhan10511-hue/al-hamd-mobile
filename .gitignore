@@ -67,3 +67,4 @@ uploads/
 # Security reports & verification scripts
 STEP*-REPORT.md
 scripts/verify-*
+!scripts/verify-all.mjs

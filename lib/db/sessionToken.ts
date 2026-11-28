@@ -138,7 +138,7 @@ function sha256Hex(str: string): string {
 
 function hmacSha256Base64Url(keyStr: string, msgStr: string): string {
   const enc = new TextEncoder();
-  let key = enc.encode(keyStr);
+  const key = enc.encode(keyStr);
   const msg = enc.encode(msgStr);
 
   const blockSize = 64;

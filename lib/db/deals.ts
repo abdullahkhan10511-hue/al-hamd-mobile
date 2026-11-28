@@ -13,7 +13,7 @@ export function getDeletedDealIds(): Set<string> {
 
 export function getDeals(): Deal[] {
   const deletedIds = getDeletedDealIds();
-  let data = getStoredCollection<Deal>(DEALS_STORAGE_KEY, []);
+  const data = getStoredCollection<Deal>(DEALS_STORAGE_KEY, []);
   const filtered = data.filter((d) => d && !deletedIds.has(d.id));
   return filtered.sort((a: Deal, b: Deal) => (a.displayOrder || 0) - (b.displayOrder || 0));
 }

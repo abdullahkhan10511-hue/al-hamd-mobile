@@ -59,7 +59,7 @@ export async function GET(
 
     let contentType: string;
     let contentDisposition: string;
-    let extraHeaders: Record<string, string> = {};
+    const extraHeaders: Record<string, string> = {};
 
     if (isAllowed) {
       contentType = ALLOWED_MIME_TYPES[ext];

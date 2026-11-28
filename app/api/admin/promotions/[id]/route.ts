@@ -1,3 +1,4 @@
+import { assertSameOrigin, createCsrfForbiddenResponse } from '@/lib/security/csrf';
 import { NextRequest, NextResponse } from 'next/server';
 import { getPromoCodes, updatePromoCode, deletePromoCode } from '@/lib/db/promotions';
 import {
@@ -57,6 +58,9 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    if (!assertSameOrigin(request)) {
+      return createCsrfForbiddenResponse();
+    }
     const session = await getAdminSessionAsync(request);
     if (!session) {
       return unauthorizedResponse();
@@ -96,7 +100,10 @@ export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  return PUT(request, context);
+  
+    if (!assertSameOrigin(request)) {
+      return createCsrfForbiddenResponse();
+    }return PUT(request, context);
 }
 
 export async function DELETE(
@@ -104,6 +111,9 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    if (!assertSameOrigin(request)) {
+      return createCsrfForbiddenResponse();
+    }
     const session = await getAdminSessionAsync(request);
     if (!session) {
       return unauthorizedResponse();

@@ -67,6 +67,7 @@ export function AllProductsSection({
   const apiPageRef = useRef<number>(1);
   const bufferRef = useRef<Product[]>([]);
   const exhaustedRef = useRef<boolean>(initialShownCount >= initialTotalCount);
+  const [hasMoreItems, setHasMoreItems] = useState<boolean>(initialShownCount < initialTotalCount);
 
   // Keep scroll/filter state saved
   useEffect(() => {
@@ -152,6 +153,7 @@ export function AllProductsSection({
       bufferRef.current = result.remainingBuffer;
       apiPageRef.current = result.lastApiPage;
       exhaustedRef.current = result.exhausted;
+      setHasMoreItems(result.remainingBuffer.length > 0 || !result.exhausted);
       setTotalCount(
         slug === 'all'
           ? Math.max(result.nextItems.length, result.apiTotal - excludedSet.size)
@@ -187,6 +189,7 @@ export function AllProductsSection({
       bufferRef.current = result.remainingBuffer;
       apiPageRef.current = result.lastApiPage;
       exhaustedRef.current = result.exhausted;
+      setHasMoreItems(result.remainingBuffer.length > 0 || !result.exhausted);
     } catch {
       // ignore transient errors
     } finally {
@@ -195,9 +198,8 @@ export function AllProductsSection({
   };
 
   const hasMore =
-    bufferRef.current.length > 0 ||
-    (!exhaustedRef.current &&
-      (selectedCategory !== 'all' || products.length < totalCount));
+    hasMoreItems &&
+    (selectedCategory !== 'all' || products.length < totalCount);
 
   const filterPills = useMemo(() => {
     return [

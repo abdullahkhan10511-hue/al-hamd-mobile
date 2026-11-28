@@ -199,7 +199,7 @@ export async function POST(request: NextRequest) {
 
       for (const item of body.items) {
         const qty = Math.max(1, Math.floor(Number(item.quantity) || 1));
-        let authoritativeUnitPrice = Number(item.price) || 0;
+        let authoritativeUnitPrice = 0;
 
         if (item.itemType === 'DEAL' || item.dealId) {
           const dealId = item.dealId || item.productId;
@@ -299,15 +299,10 @@ export async function POST(request: NextRequest) {
       } catch {
         computedDiscount = 0;
       }
-    } else if (body.orderSource === 'POS' && body.posDiscountValue) {
-      const posVal = Number(body.posDiscountValue) || 0;
-      if (body.posDiscountType === 'percentage') {
-        computedDiscount = Math.round((computedSubtotal * posVal) / 100);
-      } else {
-        computedDiscount = posVal;
-      }
     }
+    body.orderSource = 'ONLINE';
 
+    computedDiscount = Math.min(computedSubtotal, Math.max(0, computedDiscount));
     body.discount = computedDiscount;
     const computedShipping = Number(body.shipping) > 0 ? Number(body.shipping) : 0;
     body.shipping = computedShipping;

@@ -230,7 +230,7 @@ export async function updateHomepageSections(
 
 // Hero Config
 export function getHeroConfig(): HeroConfig {
-  let fallbackHero: HeroConfig = allowDevMockFallback()
+  const fallbackHero: HeroConfig = allowDevMockFallback()
     ? seedHeroConfig
     : {
         ...seedHeroConfig,
@@ -317,7 +317,7 @@ export async function updateFloatingProducts(
 
 // Flash Sale Config
 export function getFlashSaleConfig(): FlashSaleConfig {
-  let fallbackFlash: FlashSaleConfig = allowDevMockFallback()
+  const fallbackFlash: FlashSaleConfig = allowDevMockFallback()
     ? seedFlashSaleConfig
     : {
         ...seedFlashSaleConfig,

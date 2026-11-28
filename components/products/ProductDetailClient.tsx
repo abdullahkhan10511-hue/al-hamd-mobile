@@ -440,9 +440,7 @@ export function ProductDetailClient({
     : getProductEffectivePrice(product, customerTier);
 
   const isPriceOnRequest = effectivePrice <= 0;
-  const inquiryWhatsAppUrl = useMemo(() => {
-    return product ? buildProductInquiryWhatsAppUrl(product) : '';
-  }, [product]);
+  const inquiryWhatsAppUrl = product ? buildProductInquiryWhatsAppUrl(product) : '';
 
   const canAddToCart = (!isModelRequired || Boolean(selectedModel)) && !isPriceOnRequest;
 

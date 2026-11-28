@@ -47,3 +47,4 @@
 | `/admin` | 706.9 KB (29 chunks) | 706.9 KB (29 chunks) |
 | `/admin/dashboard` | 707.2 KB (30 chunks) | 707.2 KB (30 chunks) |
 | `/admin/products` | 741.2 KB (31 chunks) | 741.2 KB (31 chunks) |
+
