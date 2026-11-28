@@ -32,13 +32,16 @@
     "verify:step21": "node scripts/verify-step21.mjs",
     "verify:step22": "node scripts/verify-step22.mjs",
     "verify:step23": "node scripts/verify-step23.mjs",
-    "verify:step24": "node scripts/verify-step24.mjs"
+    "verify:step24": "node scripts/verify-step24.mjs",
+    "verify:step27": "node scripts/verify-step27.mjs",
+    "verify:step28": "node scripts/verify-step28.mjs",
+    "smoke:live": "node scripts/live-smoke.mjs"
   },
   "dependencies": {
     "framer-motion": "^13.5.1",
     "lucide-react": "^1.61.0",
     "mysql2": "^3.24.6",
-    "next": "16.4.3",
+    "next": "16.4.6",
     "nodemailer": "^10.2.1",
     "react": "19.2.8",
     "react-dom": "19.2.8",
@@ -52,7 +55,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.4.3",
+    "eslint-config-next": "16.4.6",
     "tailwindcss": "^4",
     "typescript": "^5"
   },
