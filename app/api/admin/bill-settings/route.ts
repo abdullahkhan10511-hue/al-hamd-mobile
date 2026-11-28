@@ -99,7 +99,7 @@ export async function GET(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
-    if (!assertSameOrigin(request)) {
+    if (!assertSameOrigin(request).ok) {
       return createCsrfForbiddenResponse();
     }
     const session = await getAdminSessionAsync(request);
@@ -181,7 +181,7 @@ export async function PUT(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   
-    if (!assertSameOrigin(request)) {
+    if (!assertSameOrigin(request).ok) {
       return createCsrfForbiddenResponse();
     }return PUT(request);
 }

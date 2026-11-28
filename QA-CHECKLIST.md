@@ -51,5 +51,12 @@
 ## 7. Responsive Layout & Technical Checks
 - [ ] **Mobile (`375px`)**: No horizontal page overflow, readable headers, usable filter drawers and cart drawer.
 - [ ] **Desktop (`1440px`)**: Aligned `max-w-7xl` grids, consistent `PageHeader` spacing.
-- [ ] **SEO & Health**: `/sitemap.xml` and `/robots.txt` return HTTP 200; zero console errors; zero 404 images.
+- [x] **SEO & Health**: `/sitemap.xml`, `/robots.txt`, and `/llms.txt` return HTTP 200; zero console errors; zero 404 images.
+
+## 8. Automated Verification Baseline (`release-1`)
+- [x] `npm run test:unit` (13/13 passed)
+- [x] `npm run test:integration` (6/6 passed)
+- [x] `npm run test:e2e` (8/8 passed across `1440px` desktop & `375px` mobile)
+- [x] `npm run verify:all` (8/8 active step checks passed)
+- [x] `npx tsc --noEmit` (0 errors) & `npm run lint` (0 errors) & `npm audit` (0 vulnerabilities) & `npm run build` (PASS)
 

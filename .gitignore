@@ -68,3 +68,5 @@ uploads/
 STEP*-REPORT.md
 scripts/verify-*
 !scripts/verify-all.mjs
+playwright-report/
+test-results/

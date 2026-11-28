@@ -58,7 +58,7 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    if (!assertSameOrigin(request)) {
+    if (!assertSameOrigin(request).ok) {
       return createCsrfForbiddenResponse();
     }
     const session = await getAdminSessionAsync(request);
@@ -101,7 +101,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   
-    if (!assertSameOrigin(request)) {
+    if (!assertSameOrigin(request).ok) {
       return createCsrfForbiddenResponse();
     }return PUT(request, context);
 }
@@ -111,7 +111,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    if (!assertSameOrigin(request)) {
+    if (!assertSameOrigin(request).ok) {
       return createCsrfForbiddenResponse();
     }
     const session = await getAdminSessionAsync(request);

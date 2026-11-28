@@ -8,7 +8,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    if (!assertSameOrigin(request)) {
+    if (!assertSameOrigin(request).ok) {
       return createCsrfForbiddenResponse();
     }
     const session = await getAdminSessionAsync(request);

@@ -16,14 +16,20 @@ const failures = [];
 const warnings = [];
 
 async function fetchGet(url, label) {
+  const start = Date.now();
   const res = await fetch(url, {
     method: 'GET',
     headers: { 'User-Agent': 'AlHamd-LiveSmoke/1.0 (GET-only)' },
     redirect: 'follow',
   });
+  const ms = Date.now() - start;
+  if (ms > 3000) {
+    warnings.push(`[SLOW ${ms}ms] ${label} (${url})`);
+  }
   if (res.status >= 400) {
     failures.push(`[HTTP ${res.status}] ${label} (${url})`);
   }
+  res._elapsedMs = ms;
   return res;
 }
 
@@ -61,26 +67,26 @@ async function main() {
   const checkedImages = new Set();
 
   // 1. Core endpoints
-  for (const path of ['/', '/shop', '/new-arrivals', '/best-sellers', '/categories', '/brands', '/sitemap.xml', '/robots.txt']) {
+  for (const path of ['/', '/shop', '/new-arrivals', '/best-sellers', '/categories', '/brands', '/sitemap.xml', '/robots.txt', '/llms.txt']) {
     const url = `${BASE_URL}${path}`;
     const res = await fetchGet(url, path);
     const body = await res.text();
-    if (path !== '/sitemap.xml' && path !== '/robots.txt') {
+    if (path !== '/sitemap.xml' && path !== '/robots.txt' && path !== '/llms.txt') {
       if (body.includes('Application error: a client-side exception') || body.includes('__next_error__')) {
         failures.push(`[RUNTIME ERROR] Error boundary detected on ${path}`);
       }
       await checkImagesOnPage(body, path, checkedImages);
     }
-    console.log(`GET ${path} -> ${res.status}`);
+    console.log(`GET ${path} -> ${res.status} (${res._elapsedMs}ms)`);
   }
 
-  // 2. Fetch categories & check 5 random categories
+  // 2. Fetch ALL categories & check every category page
   const catRes = await fetchGet(`${BASE_URL}/api/categories`, '/api/categories');
   if (catRes.ok) {
     const catJson = await catRes.json().catch(() => ({}));
     const cats = Array.isArray(catJson.categories) ? catJson.categories : [];
-    const sampleCats = [...cats].sort(() => Math.random() - 0.5).slice(0, 5);
-    for (const c of sampleCats) {
+    console.log(`Checking ALL ${cats.length} category pages...`);
+    for (const c of cats) {
       const slug = encodeURIComponent(c.slug || c.name);
       const pageUrl = `${BASE_URL}/category/${slug}`;
       const res = await fetchGet(pageUrl, `Category:${c.name}`);
@@ -89,7 +95,7 @@ async function main() {
         failures.push(`[COUNT MISMATCH] Category "${c.name}" has count=${c.productCount} but page shows "No products"`);
       }
       await checkImagesOnPage(html, `/category/${slug}`, checkedImages);
-      console.log(`GET /category/${slug} (count=${c.productCount ?? '?'}) -> ${res.status}`);
+      console.log(`GET /category/${slug} (count=${c.productCount ?? '?'}) -> ${res.status} (${res._elapsedMs}ms)`);
     }
   }
 
@@ -111,18 +117,19 @@ async function main() {
     }
   }
 
-  // 4. Fetch 10 products from /api/products & check product pages
-  const prodRes = await fetchGet(`${BASE_URL}/api/products?limit=10&page=1`, '/api/products');
+  // 4. Fetch 20 products from /api/products & check product pages
+  const prodRes = await fetchGet(`${BASE_URL}/api/products?limit=20&page=1`, '/api/products');
   if (prodRes.ok) {
     const prodJson = await prodRes.json().catch(() => ({}));
-    const prods = Array.isArray(prodJson.products) ? prodJson.products.slice(0, 10) : [];
+    const prods = Array.isArray(prodJson.products) ? prodJson.products.slice(0, 20) : [];
+    console.log(`Checking ${prods.length} product pages...`);
     for (const p of prods) {
       const slug = encodeURIComponent(p.slug || p.id);
       const pageUrl = `${BASE_URL}/product/${slug}`;
       const res = await fetchGet(pageUrl, `Product:${p.name}`);
       const html = await res.text();
       await checkImagesOnPage(html, `/product/${slug}`, checkedImages);
-      console.log(`GET /product/${slug} -> ${res.status}`);
+      console.log(`GET /product/${slug} -> ${res.status} (${res._elapsedMs}ms)`);
     }
   }
 

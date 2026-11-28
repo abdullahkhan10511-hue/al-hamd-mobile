@@ -12,7 +12,7 @@ const MAX_VIDEO_SIZE_BYTES = HERO_MEDIA_LIMITS.video.maxBytes; // 15 MB
 
 export async function POST(request: NextRequest) {
   try {
-    if (!assertSameOrigin(request)) {
+    if (!assertSameOrigin(request).ok) {
       return createCsrfForbiddenResponse();
     }
     const session = await getAdminSessionAsync(request);

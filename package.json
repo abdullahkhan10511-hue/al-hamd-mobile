@@ -36,7 +36,10 @@
     "verify:step24": "node scripts/verify-step24.mjs",
     "verify:step27": "node scripts/verify-step27.mjs",
     "verify:step28": "node scripts/verify-step28.mjs",
-    "smoke:live": "node scripts/live-smoke.mjs"
+    "smoke:live": "node scripts/live-smoke.mjs",
+    "test:unit": "npx tsx --conditions=react-server --test tests/unit/*.test.ts",
+    "test:integration": "npx tsx --conditions=react-server --test tests/integration/*.test.ts",
+    "test:e2e": "npx playwright test"
   },
   "dependencies": {
     "framer-motion": "^13.5.1",

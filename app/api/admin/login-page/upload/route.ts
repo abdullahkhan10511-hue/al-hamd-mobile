@@ -10,7 +10,7 @@ const MAX_VIDEO_SIZE_BYTES = 50 * 1024 * 1024; // 50MB
 
 export async function POST(request: NextRequest) {
   try {
-    if (!assertSameOrigin(request)) {
+    if (!assertSameOrigin(request).ok) {
       return createCsrfForbiddenResponse();
     }
     const session = await getAdminSessionAsync(request);
