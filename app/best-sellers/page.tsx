@@ -38,7 +38,11 @@ function BestSellersContent() {
     return getSavedListingState('/best-sellers');
   }, []);
 
-  const batchLimit = useGridBatchLimit(4);
+  const { batchLimit } = useGridBatchLimit(4);
+  const batchLimitRef = useRef(batchLimit);
+  useEffect(() => {
+    batchLimitRef.current = batchLimit;
+  }, [batchLimit]);
   const inFlightAbortRef = useRef<AbortController | null>(null);
 
   const [productsList, setProductsList] = useState<Product[]>([]);
@@ -143,7 +147,7 @@ function BestSellersContent() {
       const params = new URLSearchParams();
       params.set('isBestSeller', 'true');
       params.set('page', String(pageToFetch));
-      params.set('limit', String(batchLimit));
+      params.set('limit', String(batchLimitRef.current));
       params.set('minimal', 'true');
 
       if (selectedCategory && selectedCategory !== 'all') {
@@ -213,10 +217,11 @@ function BestSellersContent() {
     fetchAvailableBrands();
   }, []);
 
-  // Fetch when filters or batchLimit change
+  // Fetch on mount and when user filters change (never refetch just because batchLimit changed after hydration)
   useEffect(() => {
     fetchBestSellers(1, false);
-  }, [batchLimit, selectedCategory, selectedBrands, maxPrice, minRating, inStockOnly, sortBy, searchQuery]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCategory, selectedBrands, maxPrice, minRating, inStockOnly, sortBy, searchQuery]);
 
   // Keep live sync with background updates
   useEffect(() => {
@@ -229,7 +234,8 @@ function BestSellersContent() {
     };
     window.addEventListener('alhamd:data-updated', handleUpdate);
     return () => window.removeEventListener('alhamd:data-updated', handleUpdate);
-  }, [batchLimit, selectedCategory, selectedBrands, maxPrice, minRating, inStockOnly, sortBy, searchQuery]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCategory, selectedBrands, maxPrice, minRating, inStockOnly, sortBy, searchQuery]);
 
   // Desktop mouse wheel horizontal scroll translation
   useEffect(() => {

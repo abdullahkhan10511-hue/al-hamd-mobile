@@ -319,7 +319,7 @@ export default function LoginPage() {
       <h1 className="sr-only">AL-HAMD SHOP Customer Account Login & Registration</h1>
       <Suspense
       fallback={
-        <div className="min-h-screen bg-neutral-950 flex items-center justify-center text-white text-xs">
+        <div className="min-h-screen bg-white flex items-center justify-center text-neutral-500 text-xs">
           Loading AL-HAMD Customer Portal...
         </div>
       }

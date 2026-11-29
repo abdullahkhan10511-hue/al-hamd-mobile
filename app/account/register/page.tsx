@@ -11,7 +11,7 @@ export default function AccountRegisterRedirect() {
   }, [router]);
 
   return (
-    <div className="min-h-screen bg-neutral-950 flex items-center justify-center text-xs text-neutral-400">
+    <div className="min-h-screen bg-white flex items-center justify-center text-xs text-neutral-500">
       Redirecting to AL-HAMD Customer Registration...
     </div>
   );

@@ -74,10 +74,10 @@ export default function DealDetailPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-[70vh] bg-neutral-950 flex items-center justify-center text-white">
+      <div className="min-h-[70vh] bg-white flex items-center justify-center text-neutral-950">
         <div className="text-center">
-          <div className="inline-block w-8 h-8 border-2 border-neutral-700 border-t-amber-400 rounded-full animate-spin mb-3" />
-          <p className="text-xs text-neutral-400">Loading deal details...</p>
+          <div className="inline-block w-8 h-8 border-2 border-neutral-200 border-t-neutral-950 rounded-full animate-spin mb-3" />
+          <p className="text-xs text-neutral-500">Loading deal details...</p>
         </div>
       </div>
     );
@@ -126,19 +126,19 @@ export default function DealDetailPage() {
   };
 
   return (
-    <div className="min-h-screen bg-neutral-950 text-white">
+    <div className="min-h-screen bg-white text-neutral-950">
       {/* Breadcrumb Navigation */}
-      <div className="border-b border-neutral-900 bg-neutral-950/80 backdrop-blur-md sticky top-0 z-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex items-center gap-2 text-xs text-neutral-400">
-          <Link href="/" className="hover:text-white transition-colors">
+      <div className="border-b border-neutral-100 bg-white/90 backdrop-blur-md sticky top-0 z-20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex items-center gap-2 text-xs text-neutral-500">
+          <Link href="/" className="hover:text-neutral-950 transition-colors">
             Home
           </Link>
-          <ChevronRight className="w-3.5 h-3.5 text-neutral-600" />
-          <Link href="/deals" className="hover:text-white transition-colors">
+          <ChevronRight className="w-3.5 h-3.5 text-neutral-300" />
+          <Link href="/deals" className="hover:text-neutral-950 transition-colors">
             Deals
           </Link>
-          <ChevronRight className="w-3.5 h-3.5 text-neutral-600" />
-          <span className="text-white font-medium truncate max-w-xs">{deal.name}</span>
+          <ChevronRight className="w-3.5 h-3.5 text-neutral-300" />
+          <span className="text-neutral-950 font-medium truncate max-w-xs">{deal.name}</span>
         </div>
       </div>
 
@@ -146,7 +146,7 @@ export default function DealDetailPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
           {/* Left Column: Media & Badges */}
           <div className="lg:col-span-6 space-y-4">
-            <div className="relative aspect-square sm:aspect-4/3 w-full rounded-3xl overflow-hidden bg-neutral-900 border border-neutral-800 shadow-2xl flex items-center justify-center">
+            <div className="relative aspect-square sm:aspect-4/3 w-full rounded-3xl overflow-hidden bg-neutral-50 border border-neutral-200 shadow-xs flex items-center justify-center">
               {deal.image ? (
                 <img
                   src={deal.image}
@@ -154,8 +154,8 @@ export default function DealDetailPage() {
                   className="w-full h-full object-cover object-center"
                 />
               ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center p-8 bg-gradient-to-br from-neutral-900 to-neutral-950 text-center">
-                  <Package className="w-16 h-16 text-neutral-600 mb-3" />
+                <div className="w-full h-full flex flex-col items-center justify-center p-8 bg-neutral-50 text-center">
+                  <Package className="w-16 h-16 text-neutral-300 mb-3" />
                   <span className="text-xs font-bold uppercase tracking-wider text-neutral-400">
                     Promotional Bundle Deal
                   </span>
@@ -183,17 +183,17 @@ export default function DealDetailPage() {
             </div>
 
             {/* Shop Guarantee Bar */}
-            <div className="p-4 rounded-2xl bg-neutral-900/60 border border-neutral-800/80 grid grid-cols-3 gap-3 text-center text-xs">
-              <div className="flex flex-col items-center gap-1 text-neutral-300">
-                <Truck className="w-4 h-4 text-amber-400" />
+            <div className="p-4 rounded-2xl bg-neutral-50 border border-neutral-200 grid grid-cols-3 gap-3 text-center text-xs">
+              <div className="flex flex-col items-center gap-1 text-neutral-700">
+                <Truck className="w-4 h-4 text-amber-600" />
                 <span className="text-[11px] font-semibold">Nationwide Delivery</span>
               </div>
-              <div className="flex flex-col items-center gap-1 text-neutral-300">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+              <div className="flex flex-col items-center gap-1 text-neutral-700">
+                <ShieldCheck className="w-4 h-4 text-emerald-600" />
                 <span className="text-[11px] font-semibold">100% Genuine Shop Stock</span>
               </div>
-              <div className="flex flex-col items-center gap-1 text-neutral-300">
-                <RotateCcw className="w-4 h-4 text-sky-400" />
+              <div className="flex flex-col items-center gap-1 text-neutral-700">
+                <RotateCcw className="w-4 h-4 text-sky-600" />
                 <span className="text-[11px] font-semibold">Instant Dispatch</span>
               </div>
             </div>
@@ -202,38 +202,38 @@ export default function DealDetailPage() {
           {/* Right Column: Pricing, Product Breakdown, Buy Actions */}
           <div className="lg:col-span-6 space-y-6">
             <div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/10 border border-amber-400/20 text-amber-300 text-xs font-bold uppercase tracking-wider mb-2">
-                <Tag className="w-3.5 h-3.5 text-amber-400" />
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold uppercase tracking-wider mb-2">
+                <Tag className="w-3.5 h-3.5 text-amber-600" />
                 <span>Special Promotion</span>
               </div>
 
-              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-white leading-tight">
+              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-neutral-950 leading-tight">
                 {deal.name}
               </h1>
 
               {deal.description && (
-                <p className="text-sm text-neutral-400 mt-2.5 leading-relaxed">
+                <p className="text-sm text-neutral-600 mt-2.5 leading-relaxed">
                   {deal.description}
                 </p>
               )}
             </div>
 
             {/* Pricing Section */}
-            <div className="p-5 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-2">
-              <span className="text-xs text-neutral-400 uppercase tracking-wider font-semibold block">
+            <div className="p-5 rounded-2xl bg-neutral-50 border border-neutral-200 space-y-2">
+              <span className="text-xs text-neutral-500 uppercase tracking-wider font-semibold block">
                 Promotional Bundle Price
               </span>
               <div className="flex items-baseline gap-3 flex-wrap">
-                <span className="text-3xl sm:text-4xl font-black text-amber-400 font-mono">
+                <span className="text-3xl sm:text-4xl font-black text-neutral-950 font-mono">
                   Rs. {(deal.dealPrice || 0).toLocaleString()}
                 </span>
                 {deal.originalPrice ? (
-                  <span className="text-base sm:text-lg font-semibold text-neutral-500 line-through font-mono">
+                  <span className="text-base sm:text-lg font-semibold text-neutral-400 line-through font-mono">
                     Rs. {deal.originalPrice.toLocaleString()}
                   </span>
                 ) : null}
                 {savings > 0 && (
-                  <span className="text-xs font-bold text-emerald-400 bg-emerald-950/80 border border-emerald-800/80 px-2.5 py-1 rounded-full">
+                  <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
                     Save Rs. {savings.toLocaleString()}
                   </span>
                 )}
@@ -243,10 +243,10 @@ export default function DealDetailPage() {
             {/* Included Products List */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-300">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-700">
                   Included Products ({deal.products?.length || 0})
                 </h2>
-                <span className="text-[11px] font-mono text-neutral-400">
+                <span className="text-[11px] font-mono text-neutral-500">
                   Bundled as 1 Complete Package
                 </span>
               </div>
@@ -255,10 +255,10 @@ export default function DealDetailPage() {
                 {deal.products?.map((item, idx) => (
                   <div
                     key={item.id || idx}
-                    className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-neutral-900 border border-neutral-800 hover:border-neutral-700 transition-colors"
+                    className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-neutral-50 border border-neutral-200 hover:border-neutral-300 transition-colors"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-12 h-12 rounded-xl bg-neutral-950 border border-neutral-800 shrink-0 overflow-hidden flex items-center justify-center">
+                      <div className="w-12 h-12 rounded-xl bg-white border border-neutral-200 shrink-0 overflow-hidden flex items-center justify-center">
                         {item.image ? (
                           <img
                             src={item.image}
@@ -266,15 +266,15 @@ export default function DealDetailPage() {
                             className="w-full h-full object-cover"
                           />
                         ) : (
-                          <Package className="w-5 h-5 text-neutral-600" />
+                          <Package className="w-5 h-5 text-neutral-400" />
                         )}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-white truncate">
+                        <p className="text-xs font-bold text-neutral-950 truncate">
                           {item.productName}
                         </p>
                         {item.modelName && (
-                          <p className="text-[11px] text-amber-400 font-mono truncate">
+                          <p className="text-[11px] text-amber-700 font-mono truncate">
                             Model: {item.modelName}
                           </p>
                         )}
@@ -287,7 +287,7 @@ export default function DealDetailPage() {
                     </div>
 
                     <div className="text-right shrink-0">
-                      <span className="text-xs font-bold text-neutral-200 font-mono block">
+                      <span className="text-xs font-bold text-neutral-900 font-mono block">
                         Rs. {item.price.toLocaleString()}
                       </span>
                       <span className="text-[10px] text-neutral-500 block">
@@ -300,7 +300,7 @@ export default function DealDetailPage() {
             </div>
 
             {errorMsg && (
-              <div className="p-3.5 rounded-xl bg-rose-950/80 border border-rose-800 text-xs text-rose-300">
+              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
                 {errorMsg}
               </div>
             )}
@@ -308,24 +308,24 @@ export default function DealDetailPage() {
             {/* Quantity Selector & Purchase Actions */}
             <div className="space-y-3 pt-2">
               <div className="flex items-center gap-3">
-                <span className="text-xs font-semibold text-neutral-400">Quantity:</span>
-                <div className="flex items-center border border-neutral-800 rounded-full bg-neutral-900 p-1">
+                <span className="text-xs font-semibold text-neutral-600">Quantity:</span>
+                <div className="flex items-center border border-neutral-200 rounded-full bg-neutral-50 p-1">
                   <button
                     type="button"
                     onClick={() => setQuantity(Math.max(1, quantity - 1))}
                     disabled={quantity <= 1 || !canPurchase}
-                    className="w-7 h-7 rounded-full flex items-center justify-center text-neutral-400 hover:text-white disabled:opacity-40 transition-colors"
+                    className="w-7 h-7 rounded-full flex items-center justify-center text-neutral-600 hover:text-neutral-950 disabled:opacity-40 transition-colors"
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
-                  <span className="w-9 text-center font-mono font-bold text-xs text-white">
+                  <span className="w-9 text-center font-mono font-bold text-xs text-neutral-950">
                     {quantity}
                   </span>
                   <button
                     type="button"
                     onClick={() => setQuantity(quantity + 1)}
                     disabled={!canPurchase}
-                    className="w-7 h-7 rounded-full flex items-center justify-center text-neutral-400 hover:text-white disabled:opacity-40 transition-colors"
+                    className="w-7 h-7 rounded-full flex items-center justify-center text-neutral-600 hover:text-neutral-950 disabled:opacity-40 transition-colors"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
@@ -339,10 +339,10 @@ export default function DealDetailPage() {
                   disabled={!canPurchase || isAdding}
                   className={`py-4 px-6 rounded-full text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-sm ${
                     !canPurchase
-                      ? 'bg-neutral-800 text-neutral-500 cursor-not-allowed border border-neutral-700'
+                      ? 'bg-neutral-200 text-neutral-400 cursor-not-allowed border border-neutral-200'
                       : justAdded
                       ? 'bg-emerald-600 text-white cursor-pointer'
-                      : 'bg-white hover:bg-neutral-200 text-neutral-950 cursor-pointer active:scale-95'
+                      : 'bg-neutral-950 hover:bg-neutral-800 text-white cursor-pointer active:scale-95'
                   }`}
                 >
                   {justAdded ? (
@@ -364,7 +364,7 @@ export default function DealDetailPage() {
                   disabled={!canPurchase}
                   className={`py-4 px-6 rounded-full text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-sm ${
                     !canPurchase
-                      ? 'bg-neutral-800 text-neutral-500 cursor-not-allowed border border-neutral-700'
+                      ? 'bg-neutral-200 text-neutral-400 cursor-not-allowed border border-neutral-200'
                       : 'bg-amber-400 hover:bg-amber-300 text-neutral-950 cursor-pointer active:scale-95'
                   }`}
                 >
