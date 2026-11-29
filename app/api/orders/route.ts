@@ -186,10 +186,24 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    if (customerType === 'RETAIL' && targetMethod.type !== 'cod') {
+      return NextResponse.json(
+        { success: false, error: 'Retail orders only support Cash on Delivery (COD).' },
+        { status: 400 }
+      );
+    }
+    if (customerType !== 'RETAIL' && targetMethod.type === 'cod') {
+      return NextResponse.json(
+        { success: false, error: 'Cash on Delivery (COD) is not available for Wholesale accounts.' },
+        { status: 400 }
+      );
+    }
 
     // Store payment method NAME strictly from server config, never from browser
     body.paymentMethod = targetMethod.name;
     body.paymentMethodId = targetMethod.id;
+
+    const round2 = (n: number) => Math.round(n * 100) / 100;
 
     // 3. Server-side authoritative price and total recomputation
     // Never trust client-submitted line prices, line totals, subtotal, discount, or order total
@@ -203,40 +217,85 @@ export async function POST(request: NextRequest) {
 
         if (item.itemType === 'DEAL' || item.dealId) {
           const dealId = item.dealId || item.productId;
-          try {
-            const dealRows: any = await dbQuery(
-              'SELECT id, name, deal_price FROM deals WHERE id = ? OR slug = ? LIMIT 1',
-              [dealId, dealId]
+          const dealRows: any = await dbQuery(
+            'SELECT id, name, deal_price, is_active FROM deals WHERE id = ? OR slug = ? LIMIT 1',
+            [dealId, dealId]
+          );
+          if (!dealRows || dealRows.length === 0 || Number(dealRows[0].is_active) === 0) {
+            return NextResponse.json(
+              { success: false, error: `Deal "${item.productName || dealId}" is no longer available.` },
+              { status: 400 }
             );
-            if (dealRows && dealRows.length > 0 && Number(dealRows[0].deal_price) > 0) {
-              authoritativeUnitPrice = Number(dealRows[0].deal_price);
-              item.productName = dealRows[0].name;
-            }
-          } catch {}
+          }
+          if (Number(dealRows[0].deal_price) > 0) {
+            authoritativeUnitPrice = round2(Number(dealRows[0].deal_price));
+            item.productName = dealRows[0].name;
+          }
         } else if (item.productId) {
-          try {
-            const prodRows: any = await dbQuery(
-              'SELECT id, name, sku, price, sale_price, wholesale_price, super_wholesale_price FROM products WHERE id = ? LIMIT 1',
-              [item.productId]
+          const prodRows: any = await dbQuery(
+            'SELECT id, name, sku, status, category_slug, price, sale_price, wholesale_price, super_wholesale_price FROM products WHERE id = ? LIMIT 1',
+            [item.productId]
+          );
+          if (!prodRows || prodRows.length === 0) {
+            return NextResponse.json(
+              { success: false, error: `Product "${item.productName || item.productId}" was not found.` },
+              { status: 400 }
             );
-            if (prodRows && prodRows.length > 0) {
-              const p = prodRows[0];
-              const retailP = Number(p.price) || 0;
-              const saleP = Number(p.sale_price) || 0;
-              const wholesaleP = Number(p.wholesale_price) || 0;
-              const superWholesaleP = Number(p.super_wholesale_price) || 0;
+          }
+          const p = prodRows[0];
+          if (String(p.status || 'active').toLowerCase() !== 'active') {
+            return NextResponse.json(
+              { success: false, error: `Product "${p.name}" is inactive or archived and cannot be ordered.` },
+              { status: 400 }
+            );
+          }
 
-              if (customerType === 'SUPER_WHOLESALE') {
-                authoritativeUnitPrice = superWholesaleP > 0 ? superWholesaleP : (wholesaleP > 0 ? wholesaleP : (saleP > 0 ? saleP : retailP));
-              } else if (customerType === 'WHOLESALE') {
-                authoritativeUnitPrice = wholesaleP > 0 ? wholesaleP : (saleP > 0 ? saleP : retailP);
-              } else {
-                authoritativeUnitPrice = (saleP > 0 && saleP < retailP) ? saleP : retailP;
+          let retailP = Number(p.price) || 0;
+          const saleP = Number(p.sale_price) || 0;
+          const wholesaleP = Number(p.wholesale_price) || 0;
+          const superWholesaleP = Number(p.super_wholesale_price) || 0;
+          let resolvedSku = p.sku;
+
+          if (item.selectedModel) {
+            const mRows: any = await dbQuery(
+              'SELECT id, name, sku, price FROM product_models WHERE product_id = ? AND (name = ? OR id = ?) LIMIT 1',
+              [item.productId, item.selectedModel, item.selectedModel]
+            );
+            if (mRows && mRows.length > 0) {
+              if (Number(mRows[0].price) > 0) {
+                retailP = Number(mRows[0].price);
               }
-              item.productName = p.name;
-              item.sku = p.sku;
+              if (mRows[0].sku) {
+                resolvedSku = mRows[0].sku;
+              }
+            }
+          }
+
+          const effectiveRetail = (saleP > 0 && saleP < retailP) ? saleP : retailP;
+          if (customerType === 'SUPER_WHOLESALE') {
+            authoritativeUnitPrice = superWholesaleP > 0 ? superWholesaleP : (wholesaleP > 0 ? wholesaleP : effectiveRetail);
+          } else if (customerType === 'WHOLESALE') {
+            authoritativeUnitPrice = wholesaleP > 0 ? wholesaleP : effectiveRetail;
+          } else {
+            authoritativeUnitPrice = effectiveRetail;
+          }
+
+          // Apply product_bulk_pricing tier if applicable
+          try {
+            const bulkRows: any = await dbQuery(
+              'SELECT min_qty, max_qty, discount_percentage FROM product_bulk_pricing WHERE product_id = ? AND min_qty <= ? AND (max_qty >= ? OR max_qty = 0) ORDER BY min_qty DESC LIMIT 1',
+              [item.productId, qty, qty]
+            );
+            if (bulkRows && bulkRows.length > 0 && Number(bulkRows[0].discount_percentage) > 0) {
+              const pct = Math.min(100, Math.max(0, Number(bulkRows[0].discount_percentage)));
+              authoritativeUnitPrice = round2(authoritativeUnitPrice * (1 - pct / 100));
             }
           } catch {}
+
+          authoritativeUnitPrice = round2(authoritativeUnitPrice);
+          item.productName = p.name;
+          item.sku = resolvedSku;
+          (item as any).categorySlug = p.category_slug;
         }
 
         if (authoritativeUnitPrice <= 0) {
@@ -250,65 +309,106 @@ export async function POST(request: NextRequest) {
         }
 
         item.price = authoritativeUnitPrice;
-        item.total = authoritativeUnitPrice * qty;
+        item.total = round2(authoritativeUnitPrice * qty);
         item.quantity = qty;
-        computedSubtotal += item.total;
+        computedSubtotal = round2(computedSubtotal + item.total);
       }
     } else {
-      for (const it of body.items) {
-        const p = Number(it.price) || 0;
-        const q = Math.max(1, Math.floor(Number(it.quantity) || 1));
-        if (p <= 0) {
-          return NextResponse.json(
-            {
-              success: false,
-              error: `"${it.productName || 'Item'}" has no valid price configured (Price on request) and cannot be ordered online. Please contact us on WhatsApp for pricing.`,
-            },
-            { status: 400 }
-          );
-        }
-        it.price = p;
-        it.total = p * q;
-        it.quantity = q;
-        computedSubtotal += it.total;
-      }
+      return NextResponse.json(
+        { success: false, error: 'Database is not configured.' },
+        { status: 503 }
+      );
     }
 
     body.subtotal = computedSubtotal;
 
-    // Validate and recompute discounts server-side
+    // Validate and recompute promo discounts server-side
     let computedDiscount = 0;
     if (body.promoCode && isDbConfigured()) {
-      try {
-        const { getPromoCodeByCodeFromDb } = await import('@/lib/db/repositories/promotions');
-        const promo = await getPromoCodeByCodeFromDb(body.promoCode);
-        if (promo && promo.isActive) {
-          if (promo.discountType === 'percentage') {
-            computedDiscount = Math.round((computedSubtotal * Number(promo.discountValue)) / 100);
-          } else {
-            computedDiscount = Number(promo.discountValue) || 0;
-          }
-          if (promo.maximumDiscount && computedDiscount > Number(promo.maximumDiscount)) {
-            computedDiscount = Number(promo.maximumDiscount);
-          }
-          body.promoDiscountAmount = computedDiscount;
-        } else {
-          delete body.promoCode;
-          delete body.promoDiscountAmount;
-        }
-      } catch {
-        computedDiscount = 0;
+      const { getPromoCodeByCodeFromDb } = await import('@/lib/db/repositories/promotions');
+      const { query: dbQuery } = await import('@/lib/db/mysql');
+      const normalizedCode = String(body.promoCode).trim().toUpperCase();
+      const promo = await getPromoCodeByCodeFromDb(normalizedCode);
+
+      if (!promo || !promo.isActive || !promo.onlineAllowed) {
+        return NextResponse.json(
+          { success: false, error: `Promo code "${normalizedCode}" is invalid or inactive.` },
+          { status: 400 }
+        );
       }
+
+      const now = Date.now();
+      if (promo.startDate && new Date(promo.startDate).getTime() > now) {
+        return NextResponse.json(
+          { success: false, error: `Promo code "${promo.code}" is not active yet.` },
+          { status: 400 }
+        );
+      }
+      if (promo.expiryDate && new Date(promo.expiryDate).getTime() < now) {
+        return NextResponse.json(
+          { success: false, error: `Promo code "${promo.code}" has expired.` },
+          { status: 400 }
+        );
+      }
+      if (promo.minimumOrderAmount && computedSubtotal < promo.minimumOrderAmount) {
+        return NextResponse.json(
+          { success: false, error: `Minimum order of Rs. ${promo.minimumOrderAmount} required for promo "${promo.code}".` },
+          { status: 400 }
+        );
+      }
+      if (promo.usageLimit !== null && promo.usageLimit !== undefined && promo.usedCount >= promo.usageLimit) {
+        return NextResponse.json(
+          { success: false, error: `Promo code "${promo.code}" has reached its usage limit.` },
+          { status: 400 }
+        );
+      }
+      if (promo.perCustomerLimit && promo.perCustomerLimit > 0) {
+        const custKey = body.customer?.id || body.customer?.email || body.customer?.phone;
+        if (custKey) {
+          const usageRows: any = await dbQuery(
+            `SELECT COUNT(*) as cnt FROM promo_code_usages
+             WHERE LOWER(code) = LOWER(?) AND (customer_id = ? OR customer_email = ? OR customer_phone = ?)`,
+            [promo.code, body.customer?.id || '', body.customer?.email || '', body.customer?.phone || '']
+          );
+          const usedByCustomer = Number(usageRows?.[0]?.cnt || 0);
+          if (usedByCustomer >= promo.perCustomerLimit) {
+            return NextResponse.json(
+              { success: false, error: `You have already used promo code "${promo.code}".` },
+              { status: 400 }
+            );
+          }
+        }
+      }
+
+      if (promo.discountType === 'percentage') {
+        computedDiscount = round2((computedSubtotal * Number(promo.discountValue)) / 100);
+      } else {
+        computedDiscount = round2(Number(promo.discountValue) || 0);
+      }
+      if (promo.maximumDiscount && computedDiscount > Number(promo.maximumDiscount)) {
+        computedDiscount = round2(Number(promo.maximumDiscount));
+      }
+      computedDiscount = Math.min(computedSubtotal, Math.max(0, computedDiscount));
+      body.promoCode = promo.code;
+      body.promoDiscountType = promo.discountType;
+      body.promoDiscountValue = promo.discountValue;
+      body.promoDiscountAmount = computedDiscount;
+      body.promoDetails = {
+        code: promo.code,
+        discountType: promo.discountType,
+        discountValue: promo.discountValue,
+        discountAmount: computedDiscount,
+      };
     }
     body.orderSource = 'ONLINE';
 
-    computedDiscount = Math.min(computedSubtotal, Math.max(0, computedDiscount));
+    computedDiscount = round2(Math.min(computedSubtotal, Math.max(0, computedDiscount)));
     body.discount = computedDiscount;
-    const computedShipping = Number(body.shipping) > 0 ? Number(body.shipping) : 0;
+    const computedShipping = Number(body.shipping) > 0 ? round2(Number(body.shipping)) : 0;
     body.shipping = computedShipping;
-    const computedTax = Number(body.tax) > 0 ? Number(body.tax) : 0;
+    const computedTax = Number(body.tax) > 0 ? round2(Number(body.tax)) : 0;
     body.tax = computedTax;
-    body.total = Math.max(0, computedSubtotal - computedDiscount + computedShipping + computedTax);
+    body.total = round2(Math.max(0, computedSubtotal - computedDiscount + computedShipping + computedTax));
 
     const order = await createOrderInDb(body);
     return NextResponse.json({ success: true, order }, { status: 201 });

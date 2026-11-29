@@ -38,3 +38,4 @@ Updated `scripts/live-smoke.mjs` (strictly GET-only against `https://alhamdshop.
 2. `app/api/admin/promotions/usages/route.ts` — unreferenced by current UI, kept intact as a protected admin GET endpoint.
 3. `lib/db/announcements.ts` / `lib/db/announcementsStorage.ts` — `seedAnnouncements` fallback kept for empty initial state.
 4. `lib/client/staffApi.ts` (`ROLES_STORAGE_KEY`) & `context/CustomerAuthContext.tsx:119` (`alhamd_current_admin` write) — kept as non-auth-authoritative legacy client state.
+

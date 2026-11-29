@@ -65,7 +65,12 @@ export async function createPosSaleInDb(params: CreatePosSaleParams): Promise<Po
       };
     }
 
-    let unitPrice = product.price;
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    const prodSalePrice = Number((product as any).salePrice || 0);
+    let unitPrice =
+      prodSalePrice > 0 && prodSalePrice < product.price
+        ? prodSalePrice
+        : product.price;
     let selectedModelSku = product.sku || `SKU-${product.id}`;
     // RULE: POS sales check SHOP STOCK (not warehouse stock)
     let itemAvailableStock = product.shopStock ?? 0;
@@ -77,12 +82,15 @@ export async function createPosSaleInDb(params: CreatePosSaleParams): Promise<Po
           m.id === cartItem.selectedModel
       );
       if (modelObj) {
-        unitPrice = modelObj.price;
+        if (modelObj.price > 0) {
+          unitPrice = modelObj.price;
+        }
         if (modelObj.sku) selectedModelSku = modelObj.sku;
         // For models, use model-level shop_stock if available, fallback to 0
         itemAvailableStock = (modelObj as any).shopStock ?? 0;
       }
     }
+    unitPrice = round2(unitPrice);
 
 
     if (unitPrice <= 0) {
@@ -122,20 +130,62 @@ export async function createPosSaleInDb(params: CreatePosSaleParams): Promise<Po
     });
   }
 
-  // Calculate order-level discount
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  calculatedSubtotal = round2(calculatedSubtotal);
+
+  // Calculate order-level discount (manual POS discount or promoCode)
   let overallDiscount = 0;
+  let promoDetails: Order['promoDetails'] | undefined;
+  let promoDiscountAmount = 0;
+
   if (params.discountValue && params.discountValue > 0) {
     if (params.discountType === 'percentage') {
       const pct = Math.min(100, Math.max(0, params.discountValue));
-      overallDiscount = Math.round((calculatedSubtotal * pct) / 100);
+      overallDiscount = round2((calculatedSubtotal * pct) / 100);
     } else {
-      overallDiscount = Math.min(calculatedSubtotal, Math.max(0, params.discountValue));
+      overallDiscount = round2(Math.min(calculatedSubtotal, Math.max(0, params.discountValue)));
     }
+  } else if (params.promoCode) {
+    const { getPromoCodeByCodeFromDb } = await import('@/lib/db/repositories/promotions');
+    const promo = await getPromoCodeByCodeFromDb(params.promoCode);
+    if (!promo || !promo.isActive || !promo.posAllowed) {
+      return { success: false, error: `Promo code "${params.promoCode}" is invalid or not allowed on POS.` };
+    }
+    const now = Date.now();
+    if (promo.startDate && new Date(promo.startDate).getTime() > now) {
+      return { success: false, error: `Promo code "${promo.code}" is not active yet.` };
+    }
+    if (promo.expiryDate && new Date(promo.expiryDate).getTime() < now) {
+      return { success: false, error: `Promo code "${promo.code}" has expired.` };
+    }
+    if (promo.minimumOrderAmount && calculatedSubtotal < promo.minimumOrderAmount) {
+      return { success: false, error: `Minimum order of Rs. ${promo.minimumOrderAmount} required for promo "${promo.code}".` };
+    }
+    if (promo.usageLimit !== null && promo.usageLimit !== undefined && promo.usedCount >= promo.usageLimit) {
+      return { success: false, error: `Promo code "${promo.code}" has reached its usage limit.` };
+    }
+    if (promo.discountType === 'percentage') {
+      promoDiscountAmount = round2((calculatedSubtotal * Number(promo.discountValue)) / 100);
+    } else {
+      promoDiscountAmount = round2(Number(promo.discountValue) || 0);
+    }
+    if (promo.maximumDiscount && promoDiscountAmount > Number(promo.maximumDiscount)) {
+      promoDiscountAmount = round2(Number(promo.maximumDiscount));
+    }
+    promoDiscountAmount = Math.min(calculatedSubtotal, Math.max(0, promoDiscountAmount));
+    overallDiscount = promoDiscountAmount;
+    promoDetails = {
+      code: promo.code,
+      discountType: promo.discountType,
+      discountValue: promo.discountValue,
+      discountAmount: promoDiscountAmount,
+    };
   }
 
-  const grandTotal = Math.max(0, calculatedSubtotal - overallDiscount);
-  const amountPaid = params.amountPaid || grandTotal;
-  const changeGiven = Math.max(0, amountPaid - grandTotal);
+  overallDiscount = round2(Math.min(calculatedSubtotal, Math.max(0, overallDiscount)));
+  const grandTotal = round2(Math.max(0, calculatedSubtotal - overallDiscount));
+  const amountPaid = round2(params.amountPaid || grandTotal);
+  const changeGiven = round2(Math.max(0, amountPaid - grandTotal));
 
   try {
     const order = await createOrderInDb({
@@ -175,6 +225,11 @@ export async function createPosSaleInDb(params: CreatePosSaleParams): Promise<Po
       posDiscountType: params.discountType,
       posDiscountValue: params.discountValue,
       posDiscountReason: params.discountReason,
+      promoCode: promoDetails?.code,
+      promoDiscountType: promoDetails?.discountType,
+      promoDiscountValue: promoDetails?.discountValue,
+      promoDiscountAmount: promoDetails ? promoDiscountAmount : undefined,
+      promoDetails,
       notes: params.notes,
     });
 

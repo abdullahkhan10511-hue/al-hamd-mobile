@@ -38,4 +38,14 @@ test.describe('Al-Hamd Storefront & Admin Smoke E2E', () => {
     const robots = await request.get(`${BASE_URL}/robots.txt`);
     expect(robots.status()).toBe(200);
   });
+
+  test('Checkout & Admin POS security boundaries render/enforce cleanly', async ({ page, request }) => {
+    await page.goto(`${BASE_URL}/checkout`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('h1, h2').first()).toBeVisible();
+
+    const posRes = await request.post(`${BASE_URL}/api/admin/pos`, {
+      data: { items: [{ productId: 'p1', quantity: 1 }] },
+    });
+    expect([401, 403]).toContain(posRes.status());
+  });
 });

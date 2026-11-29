@@ -3,7 +3,6 @@ import { query, execute, withTransaction, isDbConfigured } from '../mysql';
 import { Order, OrderItem, OrderStatus, PaymentStatus, OrderType, CustomerType } from '@/types/admin';
 import { RowDataPacket } from 'mysql2/promise';
 import { logActivity } from '@/lib/db/repositories/activity';
-import { recordPromoUsageInDb } from '@/lib/db/repositories/promotions';
 
 interface OrderRow extends RowDataPacket {
   id: string;
@@ -337,6 +336,91 @@ export async function generateNextInvoiceNumberInDb(): Promise<string> {
   return `INV-${year}-${nextSeq}`;
 }
 
+let idSeqMutex: Promise<void> = Promise.resolve();
+
+async function allocateOrderAndInvoiceNumbers(conn: any): Promise<{ orderId: string; invoiceNumber: string }> {
+  const year = new Date().getFullYear();
+  let release!: () => void;
+  const prev = idSeqMutex;
+  idSeqMutex = new Promise<void>((res) => { release = res; });
+  await prev;
+
+  try {
+    // Prefer atomic order_sequences table when present
+    try {
+      const ordKey = `ORD-${year}`;
+      const invKey = `INV-${year}`;
+      const [seqRows] = await conn.query(
+        'SELECT seq_key, last_val FROM order_sequences WHERE seq_key IN (?, ?) FOR UPDATE',
+        [ordKey, invKey]
+      );
+      const seqMap = new Map<string, number>((seqRows || []).map((r: any) => [r.seq_key, Number(r.last_val) || 0]));
+
+      let ordNext = (seqMap.get(ordKey) || 0) + 1;
+      let invNext = (seqMap.get(invKey) || 0) + 1;
+
+      if (!seqMap.has(ordKey)) {
+        const [maxOrd] = await conn.query(
+          'SELECT id FROM orders WHERE id LIKE ? ORDER BY id DESC LIMIT 1 FOR UPDATE',
+          [`ORD-${year}-%`]
+        );
+        const existingMax = maxOrd?.[0]?.id ? parseInt(String(maxOrd[0].id).split('-')[2], 10) || 0 : 0;
+        ordNext = Math.max(ordNext, existingMax + 1);
+        await conn.execute('INSERT INTO order_sequences (seq_key, last_val) VALUES (?, ?)', [ordKey, ordNext]);
+      } else {
+        await conn.execute('UPDATE order_sequences SET last_val = ? WHERE seq_key = ?', [ordNext, ordKey]);
+      }
+
+      if (!seqMap.has(invKey)) {
+        const [maxInv] = await conn.query(
+          'SELECT invoice_number FROM orders WHERE invoice_number LIKE ? ORDER BY invoice_number DESC LIMIT 1 FOR UPDATE',
+          [`INV-${year}-%`]
+        );
+        const existingMax = maxInv?.[0]?.invoice_number
+          ? parseInt(String(maxInv[0].invoice_number).split('-')[2], 10) || 0
+          : 0;
+        invNext = Math.max(invNext, existingMax + 1);
+        await conn.execute('INSERT INTO order_sequences (seq_key, last_val) VALUES (?, ?)', [invKey, invNext]);
+      } else {
+        await conn.execute('UPDATE order_sequences SET last_val = ? WHERE seq_key = ?', [invNext, invKey]);
+      }
+
+      return {
+        orderId: `ORD-${year}-${ordNext.toString().padStart(6, '0')}`,
+        invoiceNumber: `INV-${year}-${invNext.toString().padStart(6, '0')}`,
+      };
+    } catch {
+      // Fallback when order_sequences migration has not been applied yet
+      const [ordRows] = await conn.query(
+        'SELECT id FROM orders WHERE id LIKE ? ORDER BY id DESC LIMIT 50 FOR UPDATE',
+        [`ORD-${year}-%`]
+      );
+      let maxOrdSeq = 0;
+      for (const r of ordRows || []) {
+        const num = parseInt(String(r.id).split('-')[2], 10);
+        if (!isNaN(num) && num > maxOrdSeq) maxOrdSeq = num;
+      }
+
+      const [invRows] = await conn.query(
+        'SELECT invoice_number FROM orders WHERE invoice_number LIKE ? ORDER BY invoice_number DESC LIMIT 50 FOR UPDATE',
+        [`INV-${year}-%`]
+      );
+      let maxInvSeq = 0;
+      for (const r of invRows || []) {
+        const num = parseInt(String(r.invoice_number).split('-')[2], 10);
+        if (!isNaN(num) && num > maxInvSeq) maxInvSeq = num;
+      }
+
+      return {
+        orderId: `ORD-${year}-${(maxOrdSeq + 1).toString().padStart(6, '0')}`,
+        invoiceNumber: `INV-${year}-${(maxInvSeq + 1).toString().padStart(6, '0')}`,
+      };
+    }
+  } finally {
+    release();
+  }
+}
+
 export async function createOrderInDb(
   orderData: Omit<Order, 'id' | 'invoiceNumber' | 'createdAt' | 'updatedAt'> & {
     id?: string;
@@ -347,9 +431,12 @@ export async function createOrderInDb(
     // 0. Ensure schema supports deals
     await ensureOrderItemsDealSchema(conn);
 
-    // 1. Generate IDs if not provided
-    const orderId = orderData.id || (await generateNextOrderIdInDb());
-    const invoiceNumber = orderData.invoiceNumber || (await generateNextInvoiceNumberInDb());
+    // 1. Generate IDs atomically inside transaction
+    const allocated = (!orderData.id || !orderData.invoiceNumber)
+      ? await allocateOrderAndInvoiceNumbers(conn)
+      : null;
+    const orderId = orderData.id || allocated!.orderId;
+    const invoiceNumber = orderData.invoiceNumber || allocated!.invoiceNumber;
 
     // 1.5. Validate all item prices: unit prices must be strictly greater than 0
     for (const item of orderData.items) {
@@ -798,24 +885,45 @@ export async function createOrderInDb(
       );
     }
 
-    // 6. Record promo code usage
-    if (orderData.promoDetails) {
-      await recordPromoUsageInDb({
-        id: `usage-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-        promoCodeId: orderData.promoDetails.code,
-        code: orderData.promoDetails.code,
-        orderId,
-        invoiceNumber,
-        customerId: orderData.customer?.id,
-        customerName: `${orderData.customer?.firstName || ''} ${orderData.customer?.lastName || ''}`.trim() || 'Customer',
-        customerEmail: orderData.customer?.email,
-        customerPhone: orderData.customer?.phone,
-        discountAmount: orderData.promoDetails.discountAmount,
-        orderTotal: orderData.total,
-        channel: (orderData.orderSource as 'ONLINE' | 'POS') || 'ONLINE',
-        usedBy: orderData.cashierEmail || orderData.customer?.email || 'Customer',
-        createdAt: new Date().toISOString(),
-      });
+    // 6. Record promo code usage atomically inside the order transaction
+    if (orderData.promoDetails?.code) {
+      const promoCode = String(orderData.promoDetails.code).trim().toUpperCase();
+      const [promoRows] = await conn.query<RowDataPacket[]>(
+        'SELECT id, usage_limit, used_count FROM promotions WHERE LOWER(code) = LOWER(?) LIMIT 1 FOR UPDATE',
+        [promoCode]
+      );
+      if (promoRows && promoRows.length > 0) {
+        const pRow = promoRows[0];
+        if (pRow.usage_limit !== null && pRow.usage_limit !== undefined && Number(pRow.used_count) >= Number(pRow.usage_limit)) {
+          throw new Error(`Promo code "${promoCode}" has reached its usage limit.`);
+        }
+        await conn.execute(
+          `INSERT INTO promo_code_usages (
+            id, promo_code_id, code, order_id, invoice_number, customer_id,
+            customer_name, customer_email, customer_phone, discount_amount,
+            order_total, channel, used_by
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            `usage-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+            pRow.id,
+            promoCode,
+            orderId,
+            invoiceNumber,
+            orderData.customer?.id || null,
+            `${orderData.customer?.firstName || ''} ${orderData.customer?.lastName || ''}`.trim() || 'Customer',
+            orderData.customer?.email || null,
+            orderData.customer?.phone || null,
+            orderData.promoDetails.discountAmount || 0,
+            orderData.total,
+            (orderData.orderSource as 'ONLINE' | 'POS') || 'ONLINE',
+            orderData.cashierEmail || orderData.customer?.email || 'Customer',
+          ]
+        );
+        await conn.execute(
+          'UPDATE promotions SET used_count = used_count + 1 WHERE id = ?',
+          [pRow.id]
+        );
+      }
     }
 
     // 7. Audit log
@@ -843,6 +951,18 @@ export async function createOrderInDb(
   });
 }
 
+const ALLOWED_STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  Pending: ['Pending', 'Confirmed', 'Processing', 'Packed', 'Shipped', 'Out for Delivery', 'Cancelled'],
+  Confirmed: ['Confirmed', 'Processing', 'Packed', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled'],
+  Processing: ['Processing', 'Packed', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled'],
+  Packed: ['Packed', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled'],
+  Shipped: ['Shipped', 'Out for Delivery', 'Delivered', 'Cancelled', 'Refunded'],
+  'Out for Delivery': ['Out for Delivery', 'Delivered', 'Cancelled', 'Refunded'],
+  Delivered: ['Delivered', 'Refunded'],
+  Cancelled: ['Cancelled'],
+  Refunded: ['Refunded'],
+};
+
 export async function updateOrderStatusInDb(
   id: string,
   status: OrderStatus,
@@ -851,6 +971,20 @@ export async function updateOrderStatusInDb(
   const existing = await getOrderByIdFromDb(id);
   if (!existing) {
     throw new Error(`Order #${id} not found.`);
+  }
+
+  const allowed = ALLOWED_STATUS_TRANSITIONS[existing.status] || [];
+  if (!allowed.includes(status)) {
+    throw new Error(`Invalid status transition from "${existing.status}" to "${status}".`);
+  }
+
+  if (existing.status === status) {
+    return existing;
+  }
+
+  // Cancelling via status update must restore stock atomically exactly once
+  if (status === 'Cancelled') {
+    return voidOrderInDb(id, adminEmail, 'Cancelled via admin status update');
   }
 
   await execute(
@@ -902,10 +1036,18 @@ export async function voidOrderInDb(
   reason: string
 ): Promise<Order> {
   return withTransaction(async (conn) => {
-    const existing = await getOrderByIdFromDb(id);
-    if (!existing) {
+    const [lockedRows] = await conn.query<OrderRow[]>(
+      'SELECT * FROM orders WHERE id = ? OR invoice_number = ? LIMIT 1 FOR UPDATE',
+      [id, id]
+    );
+    if (!lockedRows || lockedRows.length === 0) {
       throw new Error(`Order #${id} not found.`);
     }
+    const [lockedItemRows] = await conn.query<OrderItemRow[]>(
+      'SELECT * FROM order_items WHERE order_id = ?',
+      [lockedRows[0].id]
+    );
+    const existing = mapRowsToOrder(lockedRows[0], lockedItemRows);
 
     if (existing.status === 'Cancelled') {
       throw new Error(`Order #${id} has already been cancelled / voided.`);
