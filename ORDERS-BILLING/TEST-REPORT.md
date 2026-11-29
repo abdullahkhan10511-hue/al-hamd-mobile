@@ -38,3 +38,4 @@ Run once (idempotent):
 4. **Promo Code Apply/Remove**: Apply a valid promo on `/checkout`, verify discount and total update, remove it, and try an expired code (rejected).
 5. **Admin POS Sale & Void**: Open `/admin/pos`, add an item, apply a valid discount, complete sale, print/view bill, then void it and verify `shop_stock` is restored once.
 6. **Admin Order Cancel**: Cancel an online order in `/admin/orders` and verify warehouse `stock` is restored once and `inventory_logs` records the restock.
+
