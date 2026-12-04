@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { Product } from '@/types';
 import { Order, Customer } from '@/types/admin';
 import { getProducts } from '@/lib/db/products';
-import { getOrders, syncOrdersFromApi } from '@/lib/db/orders';
 import { createPosSale } from '@/lib/db/pos';
 import { getCustomers } from '@/lib/db/customers';
 import { getEnabledPaymentMethods } from '@/lib/db/paymentMethods';

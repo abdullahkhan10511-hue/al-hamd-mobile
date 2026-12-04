@@ -3,6 +3,7 @@ import { isDbConfigured } from '@/lib/db/mysql';
 import { getOrderByIdFromDb } from '@/lib/db/repositories/orders';
 import { allowDevMockFallback } from '@/lib/env';
 import { checkRateLimit, getClientIp, createRateLimitResponse } from '@/lib/rateLimit';
+import { getRateLimitConfig } from '@/lib/security/rateLimitConfig';
 
 function normalizePhoneDigits(phone: string): string {
   return String(phone || '').replace(/\D/g, '');
@@ -20,7 +21,7 @@ function phonesMatch(stored: string, provided: string): boolean {
 export async function POST(request: NextRequest) {
   try {
     const clientIp = getClientIp(request);
-    const rate = await checkRateLimit(`track_order_ip_${clientIp}`, 15, 600000);
+    const rate = await checkRateLimit(`track_order_ip_${clientIp}`, getRateLimitConfig().trackOrderPer10Min, 600000);
     if (!rate.allowed) {
       return createRateLimitResponse(rate.retryAfterSeconds, 'Too many order lookup attempts. Please wait a few minutes.');
     }

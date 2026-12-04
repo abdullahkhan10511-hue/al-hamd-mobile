@@ -137,7 +137,7 @@ export async function POST(request: NextRequest) {
       return createRateLimitResponse(ipRate.retryAfterSeconds, 'Too many login attempts from this network.');
     }
 
-    const idRate = await checkRateLimit(`customer_login_id_${normalizedIdentifier}`, 5, 15 * 60 * 1000);
+    const idRate = await checkRateLimit(`customer_login_id_${normalizedIdentifier}`, getRateLimitConfig().customerLoginIdPer15Min, 15 * 60 * 1000);
     if (!idRate.allowed) {
       await logActivity({
         adminEmail: normalizedIdentifier,

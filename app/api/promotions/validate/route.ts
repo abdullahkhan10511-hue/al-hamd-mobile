@@ -3,16 +3,17 @@ import { validatePromoCode } from '@/lib/db/promotions';
 import { getPromoCodeByCodeFromDb } from '@/lib/db/repositories/promotions';
 import { isDbConfigured } from '@/lib/db/mysql';
 import { checkRateLimit, getClientIp, createRateLimitResponse } from '@/lib/rateLimit';
+import { getRateLimitConfig } from '@/lib/security/rateLimitConfig';
 
 export async function POST(request: NextRequest) {
   try {
     const ip = getClientIp(request);
     // Rate limit: 10 per minute and 30 per hour per IP
-    const minLimit = await checkRateLimit(`promo_val_min_${ip}`, 10, 60 * 1000);
+    const minLimit = await checkRateLimit(`promo_val_min_${ip}`, getRateLimitConfig().promoValidatePerMin, 60 * 1000);
     if (!minLimit.allowed) {
       return createRateLimitResponse(minLimit.retryAfterSeconds, 'Too many promo validation attempts.');
     }
-    const hrLimit = await checkRateLimit(`promo_val_hr_${ip}`, 30, 60 * 60 * 1000);
+    const hrLimit = await checkRateLimit(`promo_val_hr_${ip}`, getRateLimitConfig().promoValidatePerHour, 60 * 60 * 1000);
     if (!hrLimit.allowed) {
       return createRateLimitResponse(hrLimit.retryAfterSeconds, 'Too many promo validation attempts.');
     }

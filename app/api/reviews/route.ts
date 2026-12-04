@@ -9,6 +9,7 @@ import { isDbConfigured } from '@/lib/db/mysql';
 import { allowDevMockFallback } from '@/lib/env';
 import { getAdminSessionAsync } from '@/lib/db/adminAuth';
 import { checkRateLimit, getClientIp, createRateLimitResponse } from '@/lib/rateLimit';
+import { getRateLimitConfig } from '@/lib/security/rateLimitConfig';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -69,7 +70,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const ip = getClientIp(request);
-    const rateCheck = await checkRateLimit(`review_submit_${ip}`, 10, 3600000); // 10 reviews/hr per IP
+    const rateCheck = await checkRateLimit(`review_submit_${ip}`, getRateLimitConfig().reviewsPerHour, 3600000); // 10 reviews/hr per IP
     if (!rateCheck.allowed) {
       return createRateLimitResponse(rateCheck.retryAfterSeconds, 'Too many review submissions.');
     }

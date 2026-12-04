@@ -172,7 +172,9 @@ export function middleware(request: NextRequest) {
     if (method === 'GET' && !hasValidAdmin) {
       const clientIp = getRealClientIp(request);
       const limits = getRateLimitConfig();
-      const isSearch = pathname === '/api/products' && Boolean(request.nextUrl.searchParams.get('q'));
+      const isSearch =
+        pathname === '/api/products' &&
+        Boolean(request.nextUrl.searchParams.get('q') || request.nextUrl.searchParams.get('search'));
       if (isSearch) {
         const searchRate = checkSlidingWindowLimit(`mw_search_${clientIp}`, limits.searchPerMin, 60_000);
         if (!searchRate.allowed) {

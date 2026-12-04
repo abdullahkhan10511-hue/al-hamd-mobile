@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
 
     const contactId = (body.email || body.phone || '').trim().toLowerCase();
     if (contactId) {
-      const idCheck = await checkRateLimit(`contact_id_${contactId}`, 3, 3600000);
+      const idCheck = await checkRateLimit(`contact_id_${contactId}`, getRateLimitConfig().contactIdPerHour, 3600000);
       if (!idCheck.allowed) {
         return createRateLimitResponse(idCheck.retryAfterSeconds, 'Too many inquiries submitted for this contact.');
       }

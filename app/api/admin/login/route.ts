@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (normalizedEmail) {
-      const emailRate = await checkRateLimit(`admin_login_email_${normalizedEmail}`, 5, 15 * 60 * 1000);
+      const emailRate = await checkRateLimit(`admin_login_email_${normalizedEmail}`, getRateLimitConfig().adminLoginEmailPer15Min, 15 * 60 * 1000);
       if (!emailRate.allowed) {
         await logActivity({
           adminEmail: maskEmail(normalizedEmail),

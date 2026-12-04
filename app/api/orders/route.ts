@@ -135,7 +135,7 @@ export async function POST(request: NextRequest) {
 
     const rawPhoneDigits = String(body.customer?.phone || '').replace(/\D/g, '');
     if (rawPhoneDigits.length >= 7) {
-      const phoneRate = await checkRateLimit(`order_phone_${rawPhoneDigits.slice(-10)}`, 5, 600000); // 5 orders / 10 min per phone
+      const phoneRate = await checkRateLimit(`order_phone_${rawPhoneDigits.slice(-10)}`, getRateLimitConfig().orderPhonePer10Min, 600000); // 5 orders / 10 min per phone
       if (!phoneRate.allowed) {
         return createRateLimitResponse(phoneRate.retryAfterSeconds, 'Too many requests, please wait a moment.');
       }

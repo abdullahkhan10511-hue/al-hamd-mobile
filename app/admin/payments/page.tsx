@@ -23,7 +23,6 @@ import {
   Calendar,
 } from 'lucide-react';
 import { Order, PaymentStatus } from '@/types/admin';
-import { verifyPayment, rejectPayment } from '@/lib/db/orders';
 import { formatPrice } from '@/lib/utils';
 import { useAdminAuth } from '@/context/AdminAuthContext';
 import InvoiceModal from '@/components/admin/InvoiceModal';
@@ -69,13 +68,27 @@ export default function AdminPaymentVerificationPage() {
     setTimeout(() => setFeedbackNotice(null), 3500);
   };
 
+  // Payment changes go straight to the database via the admin API (no localStorage cache).
+  const patchPaymentStatus = async (orderId: string, paymentStatus: 'Paid' | 'Failed', note: string) => {
+    const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paymentStatus, note: note.trim() || undefined }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.success) {
+      throw new Error(data?.error || `HTTP ${res.status}`);
+    }
+  };
+
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!verifyingOrder) return;
 
     setIsSubmitting(true);
     try {
-      await verifyPayment(verifyingOrder.id, adminEmail, verificationNote);
+      await patchPaymentStatus(verifyingOrder.id, 'Paid', verificationNote);
       loadData();
       triggerNotice(`Payment for order #${verifyingOrder.id} successfully VERIFIED and marked as Paid.`);
       setVerifyingOrder(null);
@@ -94,7 +107,7 @@ export default function AdminPaymentVerificationPage() {
 
     setIsSubmitting(true);
     try {
-      await rejectPayment(rejectingOrder.id, adminEmail, rejectionReason);
+      await patchPaymentStatus(rejectingOrder.id, 'Failed', rejectionReason);
       loadData();
       triggerNotice(`Payment for order #${rejectingOrder.id} marked as Failed.`);
       setRejectingOrder(null);

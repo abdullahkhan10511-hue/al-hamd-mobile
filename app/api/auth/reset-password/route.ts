@@ -4,6 +4,7 @@ import {
   completePasswordReset,
 } from '@/lib/db/repositories/passwordReset';
 import { checkRateLimit, getClientIp, createRateLimitResponse } from '@/lib/rateLimit';
+import { getRateLimitConfig } from '@/lib/security/rateLimitConfig';
 import { validatePasswordPolicy } from '@/lib/security/password';
 
 /**
@@ -13,7 +14,7 @@ import { validatePasswordPolicy } from '@/lib/security/password';
 export async function GET(request: NextRequest) {
   try {
     const ip = getClientIp(request);
-    const rateCheck = await checkRateLimit(`reset_pw_get_${ip}`, 15, 60000);
+    const rateCheck = await checkRateLimit(`reset_pw_get_${ip}`, getRateLimitConfig().resetPasswordGetPerMin, 60000);
     if (!rateCheck.allowed) {
       return NextResponse.json(
         { valid: false, error: `Too many attempts. Please wait ${rateCheck.retryAfterSeconds} seconds.` },
@@ -59,7 +60,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const ip = getClientIp(request);
-    const rateCheck = await checkRateLimit(`reset_pw_post_${ip}`, 10, 3600000);
+    const rateCheck = await checkRateLimit(`reset_pw_post_${ip}`, getRateLimitConfig().resetPasswordPostPerHour, 3600000);
     if (!rateCheck.allowed) {
       return createRateLimitResponse(rateCheck.retryAfterSeconds, 'Too many password reset attempts.');
     }
