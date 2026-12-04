@@ -104,7 +104,7 @@ export async function getCustomerByIdFromDb(id: string): Promise<Customer | null
   }
 
   const rows = await query<CustomerRow[]>(
-    'SELECT * FROM customers WHERE id = ? OR (customer_type IN ("WHOLESALE", "SUPER_WHOLESALE") AND LOWER(shop_name) = LOWER(?)) LIMIT 1',
+    `SELECT * FROM customers WHERE id = ? OR (customer_type IN ('WHOLESALE', 'SUPER_WHOLESALE') AND LOWER(shop_name) = LOWER(?)) LIMIT 1`,
     [id, id]
   );
 
@@ -119,7 +119,7 @@ export async function getCustomerByEmailFromDb(email: string): Promise<Customer 
 
   const normalized = email.trim().toLowerCase();
   const rows = await query<CustomerRow[]>(
-    'SELECT * FROM customers WHERE LOWER(TRIM(email)) = ? AND customer_type NOT IN ("WHOLESALE", "SUPER_WHOLESALE") ORDER BY (password_hash IS NOT NULL AND password_salt IS NOT NULL) DESC, created_at DESC LIMIT 1',
+    `SELECT * FROM customers WHERE LOWER(TRIM(email)) = ? AND customer_type NOT IN ('WHOLESALE', 'SUPER_WHOLESALE') ORDER BY (password_hash IS NOT NULL AND password_salt IS NOT NULL) DESC, created_at DESC LIMIT 1`,
     [normalized]
   );
 
@@ -134,7 +134,7 @@ export async function getCustomerByShopNameFromDb(shopName: string): Promise<Cus
 
   const normalized = shopName.trim().toLowerCase();
   const rows = await query<CustomerRow[]>(
-    'SELECT * FROM customers WHERE LOWER(shop_name) = ? AND customer_type IN ("WHOLESALE", "SUPER_WHOLESALE") LIMIT 1',
+    `SELECT * FROM customers WHERE LOWER(shop_name) = ? AND customer_type IN ('WHOLESALE', 'SUPER_WHOLESALE') LIMIT 1`,
     [normalized]
   );
 

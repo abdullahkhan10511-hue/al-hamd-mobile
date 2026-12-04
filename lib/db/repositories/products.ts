@@ -1,5 +1,5 @@
 import 'server-only';
-import { query, execute, withTransaction, isDbConfigured } from '../mysql';
+import { query, execute, withTransaction, isDbConfigured, toSqlInt } from '../mysql';
 import { Product, ProductModelVariant, ProductColorVariant, ProductMediaItem, BulkPricingRule, ProductReview } from '@/types';
 import { RowDataPacket } from 'mysql2/promise';
 import { logActivity } from '@/lib/db/repositories/activity';
@@ -616,8 +616,8 @@ export async function getAdminProductsPaginatedFromDb(params: AdminProductQueryP
     ? 5000
     : allowedLimits.includes(requestedLimit)
     ? requestedLimit
-    : Math.max(1, Math.min(100, requestedLimit));
-  const page = params.exportAll ? 1 : Math.max(1, Number(params.page) || 1);
+    : toSqlInt(requestedLimit, 50, 100);
+  const page = params.exportAll ? 1 : toSqlInt(params.page, 1, 1_000_000);
   const offset = (page - 1) * limit;
 
   const { whereSql, queryParams } = await buildAdminProductsWhereClause(params);

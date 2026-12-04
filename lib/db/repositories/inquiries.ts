@@ -1,5 +1,5 @@
 import 'server-only';
-import { query, execute, isDbConfigured } from '../mysql';
+import { query, execute, isDbConfigured, toSqlInt } from '../mysql';
 import {
   CustomerInquiry,
   InquiryType,
@@ -312,7 +312,7 @@ export async function getAllInquiriesFromDb(options: InquiryFilterOptions = {}):
   const offset = Math.max(0, (page - 1) * limit);
   const rows = await query<InquiryRow[]>(
     `SELECT * FROM customer_inquiries ${whereClause} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
-    [...params, limit, offset]
+    [...params, toSqlInt(limit, 50, 500), toSqlInt(offset, 0, Number.MAX_SAFE_INTEGER, 0)]
   );
 
   return {

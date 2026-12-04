@@ -1,5 +1,5 @@
 import 'server-only';
-import { query, execute, isDbConfigured } from '../mysql';
+import { query, execute, isDbConfigured, toSqlInt } from '../mysql';
 import { InventoryLog } from '@/types/admin';
 import { RowDataPacket } from 'mysql2/promise';
 
@@ -79,7 +79,7 @@ export async function getInventoryLogs(limit = 100): Promise<InventoryLog[]> {
 
   const rows = await query<InventoryRow[]>(
     'SELECT * FROM inventory_logs ORDER BY timestamp DESC LIMIT ?',
-    [limit]
+    [toSqlInt(limit, 100, 1000)]
   );
 
   return rows.map((r) => ({

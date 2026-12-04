@@ -1,5 +1,5 @@
 import 'server-only';
-import { query, execute, withTransaction, isDbConfigured } from '../mysql';
+import { query, execute, withTransaction, isDbConfigured, toSqlInt } from '../mysql';
 import { Order, OrderItem, OrderStatus, PaymentStatus, OrderType, CustomerType } from '@/types/admin';
 import { RowDataPacket } from 'mysql2/promise';
 import { logActivity } from '@/lib/db/repositories/activity';
@@ -254,7 +254,7 @@ export async function getAllOrdersFromDb(options?: {
 
   if (options?.limit && options.limit > 0) {
     sql += ' LIMIT ?';
-    params.push(options.limit);
+    params.push(toSqlInt(options.limit, 100, 10000));
   }
 
   const orderRows = await query<OrderRow[]>(sql, params);

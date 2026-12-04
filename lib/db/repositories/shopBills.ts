@@ -1,5 +1,5 @@
 import 'server-only';
-import { query, execute, withTransaction, isDbConfigured } from '../mysql';
+import { query, execute, withTransaction, isDbConfigured, toSqlInt } from '../mysql';
 import { ShopBill, ShopBillItem, ShopBillStatus } from '@/types/admin';
 import { RowDataPacket } from 'mysql2/promise';
 import { logActivity } from '@/lib/db/repositories/activity';
@@ -88,7 +88,7 @@ export async function getAllShopBillsFromDb(limit = 100): Promise<ShopBill[]> {
 
   const billRows = await query<ShopBillRow[]>(
     'SELECT * FROM shop_bills ORDER BY created_at DESC LIMIT ?',
-    [limit]
+    [toSqlInt(limit, 100, 1000)]
   );
   if (!billRows || billRows.length === 0) return [];
 

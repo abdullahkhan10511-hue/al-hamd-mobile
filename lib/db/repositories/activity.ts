@@ -1,5 +1,5 @@
 import 'server-only';
-import { query, execute, isDbConfigured } from '../mysql';
+import { query, execute, isDbConfigured, toSqlInt } from '../mysql';
 import { ActivityLog } from '@/types/admin';
 import { RowDataPacket } from 'mysql2/promise';
 
@@ -51,7 +51,7 @@ export async function getActivityLogs(limit = 100): Promise<ActivityLog[]> {
 
   const rows = await query<ActivityRow[]>(
     'SELECT * FROM activity_logs ORDER BY timestamp DESC LIMIT ?',
-    [limit]
+    [toSqlInt(limit, 100, 1000)]
   );
 
   return rows.map((r) => ({

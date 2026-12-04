@@ -230,3 +230,14 @@ export async function closePool(): Promise<void> {
   }
   poolPromise = null;
 }
+
+/**
+ * Coerces a LIMIT/OFFSET value to a safe non-negative integer.
+ * mysql2 `query()` inlines parameters client-side, so NaN, negatives or decimals would
+ * produce `LIMIT NaN` / `LIMIT -1` / `LIMIT 2.5`, which MariaDB rejects (SQLite accepts them).
+ */
+export function toSqlInt(value: unknown, fallback: number, max = 10000, min = 1): number {
+  const n = Math.floor(Number(value));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}

@@ -261,7 +261,7 @@ export async function getPosDailySummaryFromDb(cashierEmail?: string): Promise<{
   }
 
   const today = new Date().toISOString().slice(0, 10);
-  let sql = 'SELECT * FROM orders WHERE order_source = "POS" AND DATE(created_at) = ?';
+  let sql = "SELECT * FROM orders WHERE order_source = 'POS' AND DATE(created_at) = ?";
   const params: any[] = [today];
 
   if (cashierEmail) {
