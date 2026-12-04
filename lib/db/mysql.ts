@@ -82,6 +82,25 @@ function createMariaDbPool(): Pool {
   });
 }
 
+/**
+ * Dev/test only: loads the SQLite-backed pool (Node built-in `node:sqlite`, no npm dependency)
+ * via a runtime dynamic import that webpack never follows.
+ */
+async function loadDevSqlitePool(): Promise<Pool> {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('SQLite test DB is not available in production.');
+  }
+  const pathMod = await import('node:path');
+  const urlMod = await import('node:url');
+  const targetPath = pathMod.resolve(process.cwd(), 'lib', 'db', ['sqlite', 'TestPool.ts'].join(''));
+  const mod = await import(/* webpackIgnore: true */ urlMod.pathToFileURL(targetPath).href);
+  const created = await mod.createSqliteTestPool(
+    pathMod.resolve(process.cwd(), process.env.LOCAL_SQLITE_TEST_DB!)
+  );
+  pool = created.pool;
+  return pool!;
+}
+
 async function getPoolAsync(): Promise<Pool> {
   if (!isDbConfigured()) {
     throw new Error(
@@ -93,20 +112,11 @@ async function getPoolAsync(): Promise<Pool> {
     return pool;
   }
 
-  if (shouldUseSqliteTestDb()) {
+  // `process.env.NODE_ENV` is inlined at build time, so this whole branch (and the
+  // dev-only SQLite loader) is dead-code-eliminated from production bundles.
+  if (process.env.NODE_ENV !== 'production' && shouldUseSqliteTestDb()) {
     if (!poolPromise) {
-      poolPromise = (async () => {
-        const pathMod = await import('node:path');
-        const urlMod = await import('node:url');
-        const sqliteFile = ['sqlite', 'TestPool.ts'].join('');
-        const targetPath = pathMod.resolve(process.cwd(), 'lib', 'db', sqliteFile);
-        const mod = await import(/* webpackIgnore: true */ urlMod.pathToFileURL(targetPath).href);
-        const created = await mod.createSqliteTestPool(
-          pathMod.resolve(process.cwd(), process.env.LOCAL_SQLITE_TEST_DB!)
-        );
-        pool = created.pool;
-        return pool!;
-      })();
+      poolPromise = loadDevSqlitePool();
     }
     return poolPromise;
   }

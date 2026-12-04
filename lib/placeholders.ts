@@ -4,7 +4,7 @@
  * Never writes placeholder paths into product or category data.
  */
 
-export const GENERAL_PLACEHOLDER_PATH = '/placeholders/general.svg';
+export const GENERAL_PLACEHOLDER_PATH = '/placeholder.png';
 
 const KEYWORD_PLACEHOLDERS: Array<{ keywords: string[]; path: string }> = [
   {
@@ -84,6 +84,6 @@ export function getCategoryPlaceholder(
 export function isPlaceholderImage(src?: string | null): boolean {
   if (!src || typeof src !== 'string') return false;
   const trimmed = src.trim();
-  return trimmed.startsWith('/placeholders/') || trimmed.startsWith('data:image/svg+xml');
+  return trimmed === GENERAL_PLACEHOLDER_PATH || trimmed.startsWith('/placeholders/') || trimmed.startsWith('data:image/svg+xml');
 }
 

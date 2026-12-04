@@ -324,7 +324,8 @@ export function CreateShopBillModal({
                                 alt={p.name}
                                 className="w-full h-full object-cover"
                                 onError={(e) => {
-                                  (e.target as HTMLImageElement).style.display = 'none';
+                                  const img = e.target as HTMLImageElement;
+                                  if (!img.src.endsWith('/placeholder.png')) img.src = '/placeholder.png';
                                 }}
                               />
                             ) : (
