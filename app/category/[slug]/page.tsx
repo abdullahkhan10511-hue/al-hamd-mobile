@@ -9,6 +9,8 @@ import {
 } from '@/lib/db/serverCatalog';
 import { CategoryPageClient } from '@/components/categories/CategoryPageClient';
 
+export const revalidate = 300;
+
 interface PageProps {
   params: Promise<{ slug: string }>;
 }
@@ -24,7 +26,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   if (!category) {
     return {
-      title: 'Category Not Found | AL-HAMD SHOP',
+      title: 'Category Not Found',
       description: 'The requested product category is not available in our catalog.',
       robots: {
         index: false,
@@ -35,7 +37,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   const siteUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://alhamdshop.com';
   const canonicalUrl = `${siteUrl.replace(/\/$/, '')}/category/${category.slug}`;
-  const title = `${category.name} | AL-HAMD SHOP`;
+  const title = category.name;
   const description =
     category.description ||
     `Explore authentic ${category.name} at AL-HAMD SHOP. High quality mobile accessories with fast cash-on-delivery across Pakistan.`;
@@ -93,6 +95,7 @@ export default async function CategoryPage({ params }: PageProps) {
     <CategoryPageClient
       category={category}
       initialProducts={categoryData.products}
+      initialTotal={categoryData.total}
       allBrands={allBrands}
       allCategories={allCategories}
     />

@@ -51,6 +51,7 @@ describe('Orders & Billing — Full Money Path Integration (Local Test DB)', () 
         paymentMethodId: 'cod',
         subtotal: 2,
         discount: 999,
+        shipping: 0,
         total: 1,
         orderSource: 'POS',
         posDiscountType: 'percentage',
@@ -63,7 +64,8 @@ describe('Orders & Billing — Full Money Path Integration (Local Test DB)', () 
     assert.equal(data.order.orderSource, 'ONLINE');
     assert.equal(data.order.subtotal, 2000);
     assert.equal(data.order.discount, 0);
-    assert.equal(data.order.total, 2000);
+    assert.equal(data.order.shipping, 200);
+    assert.equal(data.order.total, 2200);
   });
 
   it('applies sale price for retail, wholesale_price for wholesale, super_wholesale_price for super wholesale, and bulk pricing', async () => {
@@ -84,7 +86,7 @@ describe('Orders & Billing — Full Money Path Integration (Local Test DB)', () 
     });
     const rRes = await postOrders(retailReq);
     assert.equal(rRes.status, 201);
-    assert.equal((await rRes.json()).order.total, 1500);
+    assert.equal((await rRes.json()).order.total, 1700);
 
     // Bulk pricing: 10 units of prod-bulk -> Rs. 400/unit = 4000
     const bulkReq = new NextRequest('http://localhost:3000/api/orders', {
@@ -98,7 +100,7 @@ describe('Orders & Billing — Full Money Path Integration (Local Test DB)', () 
     });
     const bRes = await postOrders(bulkReq);
     assert.equal(bRes.status, 201);
-    assert.equal((await bRes.json()).order.total, 4000);
+    assert.equal((await bRes.json()).order.total, 4200);
   });
 
   it('rejects zero-price and archived items', async () => {
@@ -192,7 +194,7 @@ describe('Orders & Billing — Full Money Path Integration (Local Test DB)', () 
     });
     const okRes1 = await postOrders(okReq1);
     assert.equal(okRes1.status, 201);
-    assert.equal((await okRes1.json()).order.total, 900);
+    assert.equal((await okRes1.json()).order.total, 1100);
 
     const okReq2 = makeOrderReq({
       items: [{ productId: 'prod-normal', quantity: 1 }],

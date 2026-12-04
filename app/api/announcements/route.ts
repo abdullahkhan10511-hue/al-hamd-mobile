@@ -1,12 +1,12 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { readPersistentAnnouncements } from '@/lib/db/announcementsStorage';
+import { NextResponse } from 'next/server';
+import { readValidPublicAnnouncements } from '@/lib/db/announcementsStorage';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 export async function GET() {
   try {
-    const rawItems = readPersistentAnnouncements();
+    const rawItems = await readValidPublicAnnouncements();
     const items = rawItems.filter((a) => a.active !== false);
 
     return NextResponse.json(

@@ -927,7 +927,7 @@ function AccountDashboardContent() {
                       >
                         <div className="space-y-3">
                           <Link
-                            href={`/product/${prod.slug}`}
+                            href={prod.slug?.trim() ? `/product/${encodeURIComponent(prod.slug.trim())}` : `/p/${encodeURIComponent(prod.id)}`}
                             className="w-full aspect-square rounded-xl bg-neutral-100 overflow-hidden relative block group"
                           >
                             {prod.images?.[0] && typeof prod.images[0] === 'string' && prod.images[0].trim() ? (
@@ -948,7 +948,7 @@ function AccountDashboardContent() {
                             <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600">
                               {prod.brand || 'Accessories'}
                             </span>
-                            <Link href={`/product/${prod.slug}`}>
+                            <Link href={prod.slug?.trim() ? `/product/${encodeURIComponent(prod.slug.trim())}` : `/p/${encodeURIComponent(prod.id)}`}>
                               <h3 className="text-xs font-bold text-neutral-950 hover:underline truncate">
                                 {prod.name}
                               </h3>

@@ -3,7 +3,7 @@ import { PackageX, Home, ShoppingBag, Layers, ArrowLeft } from 'lucide-react';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Page Not Found | AL-HAMD SHOP',
+  title: 'Page Not Found',
   description: 'The requested page, product, or category is no longer available.',
   robots: {
     index: false,

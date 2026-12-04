@@ -1787,6 +1787,11 @@ export function ProductForm({ initialProduct, isNew = false }: ProductFormProps)
                   Discount: {Math.round(((Number(compareAtPrice) - Number(price || 0)) / Number(compareAtPrice)) * 100)}% OFF
                 </div>
               )}
+              {compareAtPrice !== '' && Number(compareAtPrice) > 0 && Number(compareAtPrice) <= Number(price || 0) && (
+                <div className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-1.5">
+                  Warning: Original (compare-at) price should be greater than Sale price; otherwise no discount or strike-through will show on the storefront.
+                </div>
+              )}
             </div>
 
             {canViewWholesale && (

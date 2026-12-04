@@ -23,7 +23,7 @@ import {
   Calendar,
 } from 'lucide-react';
 import { Order, PaymentStatus } from '@/types/admin';
-import { getOrders, syncOrdersFromApi, verifyPayment, rejectPayment } from '@/lib/db/orders';
+import { verifyPayment, rejectPayment } from '@/lib/db/orders';
 import { formatPrice } from '@/lib/utils';
 import { useAdminAuth } from '@/context/AdminAuthContext';
 import InvoiceModal from '@/components/admin/InvoiceModal';
@@ -48,22 +48,20 @@ export default function AdminPaymentVerificationPage() {
   // Invoice modal
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<Order | null>(null);
 
-  const loadData = () => {
-    const list = getOrders();
-    setOrders(list);
+  const loadData = async () => {
+    try {
+      const res = await fetch('/api/orders', { credentials: 'include', cache: 'no-store' });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && Array.isArray(data.orders)) {
+        setOrders(data.orders);
+      }
+    } catch {
+      // Keep existing state on transient error
+    }
   };
 
   useEffect(() => {
     loadData();
-    syncOrdersFromApi(adminEmail).then((synced) => {
-      if (synced && synced.length > 0) {
-        setOrders(synced);
-      }
-    }).catch(() => {});
-
-    const handleUpdate = () => loadData();
-    window.addEventListener('alhamd:data-updated', handleUpdate);
-    return () => window.removeEventListener('alhamd:data-updated', handleUpdate);
   }, [adminEmail]);
 
   const triggerNotice = (msg: string) => {

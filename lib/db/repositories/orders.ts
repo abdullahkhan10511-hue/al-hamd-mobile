@@ -3,6 +3,8 @@ import { query, execute, withTransaction, isDbConfigured } from '../mysql';
 import { Order, OrderItem, OrderStatus, PaymentStatus, OrderType, CustomerType } from '@/types/admin';
 import { RowDataPacket } from 'mysql2/promise';
 import { logActivity } from '@/lib/db/repositories/activity';
+import { serverCache } from '@/lib/cache/memoryCache';
+import { isProductCatalogActive } from '@/lib/catalog/availability';
 
 interface OrderRow extends RowDataPacket {
   id: string;
@@ -296,22 +298,23 @@ export async function getOrderByIdFromDb(id: string): Promise<Order | null> {
   return mapRowsToOrder(rows[0], itemRows);
 }
 
+function extractYearSeq(value: unknown): number {
+  const parts = String(value || '').split('-');
+  const num = parseInt(parts[2] || '', 10);
+  return Number.isFinite(num) && num > 0 ? num : 0;
+}
+
 export async function generateNextOrderIdInDb(): Promise<string> {
   const year = new Date().getFullYear();
   const rows = await query<RowDataPacket[]>(
-    'SELECT id FROM orders WHERE id LIKE ? ORDER BY id DESC LIMIT 50',
+    'SELECT id FROM orders WHERE id LIKE ?',
     [`ORD-${year}-%`]
   );
-
   let maxSeq = 0;
-  for (const r of rows) {
-    const parts = r.id.split('-');
-    const num = parseInt(parts[2], 10);
-    if (!isNaN(num) && num > maxSeq) {
-      maxSeq = num;
-    }
+  for (const r of rows || []) {
+    const seq = extractYearSeq(r.id);
+    if (seq > maxSeq) maxSeq = seq;
   }
-
   const nextSeq = (maxSeq + 1).toString().padStart(6, '0');
   return `ORD-${year}-${nextSeq}`;
 }
@@ -319,19 +322,14 @@ export async function generateNextOrderIdInDb(): Promise<string> {
 export async function generateNextInvoiceNumberInDb(): Promise<string> {
   const year = new Date().getFullYear();
   const rows = await query<RowDataPacket[]>(
-    'SELECT invoice_number FROM orders WHERE invoice_number LIKE ? ORDER BY invoice_number DESC LIMIT 50',
+    'SELECT invoice_number FROM orders WHERE invoice_number LIKE ?',
     [`INV-${year}-%`]
   );
-
   let maxSeq = 0;
-  for (const r of rows) {
-    const parts = r.invoice_number.split('-');
-    const num = parseInt(parts[2], 10);
-    if (!isNaN(num) && num > maxSeq) {
-      maxSeq = num;
-    }
+  for (const r of rows || []) {
+    const seq = extractYearSeq(r.invoice_number);
+    if (seq > maxSeq) maxSeq = seq;
   }
-
   const nextSeq = (maxSeq + 1).toString().padStart(6, '0');
   return `INV-${year}-${nextSeq}`;
 }
@@ -346,7 +344,31 @@ async function allocateOrderAndInvoiceNumbers(conn: any): Promise<{ orderId: str
   await prev;
 
   try {
-    // Prefer atomic order_sequences table when present
+    // Always lock and read the true highest existing numeric suffix for the current year in orders
+    const [maxOrdRows] = await conn.query(
+      'SELECT id FROM orders WHERE id LIKE ? FOR UPDATE',
+      [`ORD-${year}-%`]
+    );
+    let existingOrdMax = 0;
+    for (const r of maxOrdRows || []) {
+      const seq = extractYearSeq(r.id);
+      if (seq > existingOrdMax) existingOrdMax = seq;
+    }
+
+    const [maxInvRows] = await conn.query(
+      'SELECT invoice_number FROM orders WHERE invoice_number LIKE ? FOR UPDATE',
+      [`INV-${year}-%`]
+    );
+    let existingInvMax = 0;
+    for (const r of maxInvRows || []) {
+      const seq = extractYearSeq(r.invoice_number);
+      if (seq > existingInvMax) existingInvMax = seq;
+    }
+
+    let ordNext = existingOrdMax + 1;
+    let invNext = existingInvMax + 1;
+
+    // Keep order_sequences in sync if the table exists, never allowing sequence to fall behind orders
     try {
       const ordKey = `ORD-${year}`;
       const invKey = `INV-${year}`;
@@ -356,66 +378,28 @@ async function allocateOrderAndInvoiceNumbers(conn: any): Promise<{ orderId: str
       );
       const seqMap = new Map<string, number>((seqRows || []).map((r: any) => [r.seq_key, Number(r.last_val) || 0]));
 
-      let ordNext = (seqMap.get(ordKey) || 0) + 1;
-      let invNext = (seqMap.get(invKey) || 0) + 1;
+      ordNext = Math.max((seqMap.get(ordKey) || 0) + 1, existingOrdMax + 1);
+      invNext = Math.max((seqMap.get(invKey) || 0) + 1, existingInvMax + 1);
 
       if (!seqMap.has(ordKey)) {
-        const [maxOrd] = await conn.query(
-          'SELECT id FROM orders WHERE id LIKE ? ORDER BY id DESC LIMIT 1 FOR UPDATE',
-          [`ORD-${year}-%`]
-        );
-        const existingMax = maxOrd?.[0]?.id ? parseInt(String(maxOrd[0].id).split('-')[2], 10) || 0 : 0;
-        ordNext = Math.max(ordNext, existingMax + 1);
         await conn.execute('INSERT INTO order_sequences (seq_key, last_val) VALUES (?, ?)', [ordKey, ordNext]);
       } else {
         await conn.execute('UPDATE order_sequences SET last_val = ? WHERE seq_key = ?', [ordNext, ordKey]);
       }
 
       if (!seqMap.has(invKey)) {
-        const [maxInv] = await conn.query(
-          'SELECT invoice_number FROM orders WHERE invoice_number LIKE ? ORDER BY invoice_number DESC LIMIT 1 FOR UPDATE',
-          [`INV-${year}-%`]
-        );
-        const existingMax = maxInv?.[0]?.invoice_number
-          ? parseInt(String(maxInv[0].invoice_number).split('-')[2], 10) || 0
-          : 0;
-        invNext = Math.max(invNext, existingMax + 1);
         await conn.execute('INSERT INTO order_sequences (seq_key, last_val) VALUES (?, ?)', [invKey, invNext]);
       } else {
         await conn.execute('UPDATE order_sequences SET last_val = ? WHERE seq_key = ?', [invNext, invKey]);
       }
-
-      return {
-        orderId: `ORD-${year}-${ordNext.toString().padStart(6, '0')}`,
-        invoiceNumber: `INV-${year}-${invNext.toString().padStart(6, '0')}`,
-      };
     } catch {
-      // Fallback when order_sequences migration has not been applied yet
-      const [ordRows] = await conn.query(
-        'SELECT id FROM orders WHERE id LIKE ? ORDER BY id DESC LIMIT 50 FOR UPDATE',
-        [`ORD-${year}-%`]
-      );
-      let maxOrdSeq = 0;
-      for (const r of ordRows || []) {
-        const num = parseInt(String(r.id).split('-')[2], 10);
-        if (!isNaN(num) && num > maxOrdSeq) maxOrdSeq = num;
-      }
-
-      const [invRows] = await conn.query(
-        'SELECT invoice_number FROM orders WHERE invoice_number LIKE ? ORDER BY invoice_number DESC LIMIT 50 FOR UPDATE',
-        [`INV-${year}-%`]
-      );
-      let maxInvSeq = 0;
-      for (const r of invRows || []) {
-        const num = parseInt(String(r.invoice_number).split('-')[2], 10);
-        if (!isNaN(num) && num > maxInvSeq) maxInvSeq = num;
-      }
-
-      return {
-        orderId: `ORD-${year}-${(maxOrdSeq + 1).toString().padStart(6, '0')}`,
-        invoiceNumber: `INV-${year}-${(maxInvSeq + 1).toString().padStart(6, '0')}`,
-      };
+      // order_sequences table not present; ordNext / invNext already derived from MAX(...) FOR UPDATE
     }
+
+    return {
+      orderId: `ORD-${year}-${ordNext.toString().padStart(6, '0')}`,
+      invoiceNumber: `INV-${year}-${invNext.toString().padStart(6, '0')}`,
+    };
   } finally {
     release();
   }
@@ -427,7 +411,17 @@ export async function createOrderInDb(
     invoiceNumber?: string;
   }
 ): Promise<Order> {
-  return withTransaction(async (conn) => {
+  const storeSettings = await import('@/lib/db/repositories/settings')
+    .then((m) => m.getStoreSettingsFromDb())
+    .catch(() => null);
+  const allowZeroStockOnlineOrders = storeSettings?.allowZeroStockOnlineOrders !== false;
+
+  const maxAttempts = (!orderData.id || !orderData.invoiceNumber) ? 3 : 1;
+  let lastError: any = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await withTransaction(async (conn) => {
     // 0. Ensure schema supports deals
     await ensureOrderItemsDealSchema(conn);
 
@@ -565,7 +559,7 @@ export async function createOrderInDb(
       }
 
       const [pRows] = await conn.query<RowDataPacket[]>(
-        'SELECT id, name, sku, stock, shop_stock FROM products WHERE id = ? LIMIT 1 FOR UPDATE',
+        'SELECT id, name, sku, stock, shop_stock, status FROM products WHERE id = ? LIMIT 1 FOR UPDATE',
         [item.productId]
       );
 
@@ -574,6 +568,9 @@ export async function createOrderInDb(
       }
 
       const product = pRows[0];
+      if (!isPosOrder && !isProductCatalogActive({ status: product.status })) {
+        throw new Error(`Product "${product.name}" is currently unavailable.`);
+      }
 
       if (isPosOrder) {
         // POS SALE -> Deduct from SHOP STOCK ONLY
@@ -672,6 +669,11 @@ export async function createOrderInDb(
           );
           if (mRows && mRows.length > 0) {
             availableWarehouseStock = Number(mRows[0].stock || 0);
+            if (!allowZeroStockOnlineOrders && availableWarehouseStock < item.quantity) {
+              throw new Error(
+                `Insufficient stock for "${product.name} (${item.selectedModel})". Available: ${Math.max(0, availableWarehouseStock)}, requested: ${item.quantity}.`
+              );
+            }
             const safeAvailable = Math.max(0, availableWarehouseStock);
             const fulfilledQty = Math.min(item.quantity, safeAvailable);
             const backorderedQty = Math.max(0, item.quantity - fulfilledQty);
@@ -717,6 +719,11 @@ export async function createOrderInDb(
         }
 
         // Product-level Online warehouse deduction
+        if (!allowZeroStockOnlineOrders && availableWarehouseStock < item.quantity) {
+          throw new Error(
+            `Insufficient stock for "${product.name}". Available: ${Math.max(0, availableWarehouseStock)}, requested: ${item.quantity}.`
+          );
+        }
         const safeAvailable = Math.max(0, availableWarehouseStock);
         const fulfilledQty = Math.min(item.quantity, safeAvailable);
         const backorderedQty = Math.max(0, item.quantity - fulfilledQty);
@@ -947,8 +954,19 @@ export async function createOrderInDb(
       [orderId]
     );
 
+    serverCache.invalidate('admin:dashboard');
     return mapRowsToOrder(createdRows[0], createdItemRows);
-  });
+      });
+    } catch (err: any) {
+      lastError = err;
+      const isDup = err?.code === 'ER_DUP_ENTRY' || err?.errno === 1062;
+      if (isDup && attempt < maxAttempts) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError;
 }
 
 const ALLOWED_STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
@@ -999,6 +1017,7 @@ export async function updateOrderStatusInDb(
     details: `Status changed from "${existing.status}" to "${status}"`,
   });
 
+  serverCache.invalidate('admin:dashboard');
   return (await getOrderByIdFromDb(id))!;
 }
 
@@ -1027,6 +1046,7 @@ export async function updatePaymentStatusInDb(
     details: `Payment status set to "${paymentStatus}"`,
   });
 
+  serverCache.invalidate('admin:dashboard');
   return (await getOrderByIdFromDb(id))!;
 }
 

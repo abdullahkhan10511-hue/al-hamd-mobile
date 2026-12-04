@@ -20,6 +20,7 @@ import {
 interface BrandPageClientProps {
   brand: Brand;
   initialProducts: Product[];
+  initialTotal?: number;
   allBrands: Brand[];
   allCategories: Category[];
 }
@@ -27,6 +28,7 @@ interface BrandPageClientProps {
 export function BrandPageClient({
   brand,
   initialProducts,
+  initialTotal,
   allBrands,
   allCategories,
 }: BrandPageClientProps) {
@@ -35,6 +37,7 @@ export function BrandPageClient({
       <BrandPageContent
         brand={brand}
         initialProducts={initialProducts}
+        initialTotal={initialTotal}
         allBrands={allBrands}
         allCategories={allCategories}
       />
@@ -45,6 +48,7 @@ export function BrandPageClient({
 function BrandPageContent({
   brand,
   initialProducts,
+  initialTotal,
   allBrands: _allBrands,
   allCategories,
 }: BrandPageClientProps) {
@@ -73,8 +77,9 @@ function BrandPageContent({
   const [searchQuery, setSearchQuery] = useState<string>(() => savedState?.searchQuery || '');
   const [visibleCount, setVisibleCount] = useState<number>(() => savedState?.visibleCount || 16);
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const [totalCount, setTotalCount] = useState<number>(() => brand.productCount || initialProducts.length);
-  const [hasMore, setHasMore] = useState<boolean>(initialProducts.length >= 16);
+  const resolvedInitialTotal = initialTotal ?? brand.productCount ?? initialProducts.length;
+  const [totalCount, setTotalCount] = useState<number>(resolvedInitialTotal);
+  const [hasMore, setHasMore] = useState<boolean>(initialProducts.length < resolvedInitialTotal);
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -329,7 +334,7 @@ function BrandPageContent({
           ]}
           title={displayName}
           subtitle={brand.description || undefined}
-          count={`${brandProducts.length} products`}
+          count={`${totalCount} products`}
         />
 
         {/* Category Filter Tabs */}
@@ -510,7 +515,7 @@ function BrandPageContent({
               ))}
             </div>
 
-            {hasMore && (
+            {hasMore && filteredProducts.length < totalCount && (
               <div className="text-center mt-12 flex flex-col items-center gap-2">
                 <button
                   type="button"

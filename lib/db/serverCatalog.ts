@@ -2,6 +2,7 @@ import 'server-only';
 import { isDbConfigured } from './mysql';
 import {
   getProductBySlugFromDb,
+  getProductByIdFromDb,
   getStorefrontProductsFromDb,
 } from './repositories/products';
 import {
@@ -76,6 +77,19 @@ export async function getServerProductBySlug(
       const dbProd = await getProductBySlugFromDb(cleanSlug);
       if (dbProd && (dbProd as any).status !== 'archived' && (dbProd as any).isActive !== false) {
         return dbProd;
+      }
+      // Normalized ASCII slug fallback (e.g. raw % or spaces)
+      const normalized = cleanSlug.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      if (normalized && normalized !== cleanSlug) {
+        const normProd = await getProductBySlugFromDb(normalized);
+        if (normProd && (normProd as any).status !== 'archived' && (normProd as any).isActive !== false) {
+          return normProd;
+        }
+      }
+      // ID-based fallback
+      const byId = await getProductByIdFromDb(rawSlug.trim());
+      if (byId && (byId as any).status !== 'archived' && (byId as any).isActive !== false) {
+        return byId;
       }
     } catch (err) {
       console.warn(`[serverCatalog] DB getProductBySlug error for "${cleanSlug}":`, err);
@@ -485,7 +499,8 @@ export async function getServerAllCategories(): Promise<Category[]> {
       return cats.filter((c) => {
         if (!c || (c as any).isActive === false) return false;
         const st = typeof c.status === 'string' ? c.status.trim().toLowerCase() : 'active';
-        return st !== 'inactive' && st !== 'archived';
+        if (st === 'inactive' || st === 'archived') return false;
+        return (c.productCount || 0) > 0;
       });
     } catch (err) {
       console.error('[serverCatalog] DB getAllCategories error:', err);

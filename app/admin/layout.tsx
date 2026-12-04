@@ -46,7 +46,7 @@ import {
   LogIn,
 } from 'lucide-react';
 import { AdminAuthProvider, useAdminAuth } from '@/context/AdminAuthContext';
-import { getNotifications, markNotificationAsRead } from '@/lib/db/notifications';
+import type { DashboardNotificationItem } from '@/lib/db/repositories/dashboard';
 import { canAccessAdminRoute } from '@/lib/permissions';
 
 interface NavItemConfig {
@@ -193,6 +193,43 @@ function AdminShell({ children }: { children: React.ReactNode }) {
   } = useAdminAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notifications, setNotifications] = useState<DashboardNotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [readIds, setReadIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!admin) return;
+    let active = true;
+    fetch('/api/admin/dashboard', { credentials: 'include', cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.success || !data.summary?.notifications?.ok) return;
+        const n = data.summary.notifications.data;
+        setNotifications(Array.isArray(n?.items) ? n.items : []);
+        setUnreadCount(Number(n?.unreadCount || 0));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [admin]);
+
+  useEffect(() => {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return;
+      const keysToDelete: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i);
+        if (!k) continue;
+        if (k.startsWith('alhamd_store_') || k === 'admin_users') {
+          keysToDelete.push(k);
+        }
+      }
+      for (const k of keysToDelete) {
+        window.localStorage.removeItem(k);
+      }
+    } catch {}
+  }, []);
 
   // Check if current user is authorized for the active route
   const isAuthorized = admin ? canAccessAdminRoute(admin, pathname) : true;
@@ -286,8 +323,7 @@ function AdminShell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const notifications = getNotifications();
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const visibleUnreadCount = Math.max(0, unreadCount - readIds.size);
 
   const panelBadgeLabel = isSuperAdmin
     ? 'ADMIN PANEL'
@@ -444,9 +480,9 @@ function AdminShell({ children }: { children: React.ReactNode }) {
                 aria-label="Notifications"
               >
                 <Bell className="w-5 h-5" />
-                {unreadCount > 0 && (
-                  <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center leading-none">
-                    {unreadCount}
+                {visibleUnreadCount > 0 && (
+                  <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center leading-none">
+                    {visibleUnreadCount > 99 ? '99+' : visibleUnreadCount}
                   </span>
                 )}
               </button>
@@ -456,7 +492,7 @@ function AdminShell({ children }: { children: React.ReactNode }) {
                 <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-neutral-200 p-4 z-50">
                   <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
                     <h4 className="text-xs font-bold text-neutral-900 uppercase tracking-wider">
-                      Notifications ({notifications.length})
+                      Notifications ({visibleUnreadCount})
                     </h4>
                     <button
                       onClick={() => setNotificationsOpen(false)}
@@ -467,24 +503,35 @@ function AdminShell({ children }: { children: React.ReactNode }) {
                   </div>
 
                   <div className="divide-y divide-neutral-100 max-h-80 overflow-y-auto mt-2">
-                    {notifications.map((n) => (
-                      <div
-                        key={n.id}
-                        onClick={() => markNotificationAsRead(n.id)}
-                        className={`p-3 rounded-xl transition-colors cursor-pointer ${
-                          n.read ? 'opacity-60' : 'bg-neutral-50 font-medium'
-                        }`}
-                      >
-                        <p className="text-xs font-bold text-neutral-900">{n.title}</p>
-                        <p className="text-xs text-neutral-600 mt-0.5">{n.message}</p>
-                        <span className="text-[10px] text-neutral-400 mt-1 block">
-                          {new Date(n.timestamp).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      </div>
-                    ))}
+                    {notifications.length === 0 ? (
+                      <p className="py-6 text-center text-xs text-neutral-400">All caught up.</p>
+                    ) : (
+                      notifications.map((n) => {
+                        const isRead = readIds.has(n.id);
+                        return (
+                          <Link
+                            key={n.id}
+                            href={n.href}
+                            onClick={() => {
+                              setReadIds((prev) => new Set(prev).add(n.id));
+                              setNotificationsOpen(false);
+                            }}
+                            className={`block p-3 rounded-xl transition-colors cursor-pointer hover:bg-neutral-100 ${
+                              isRead ? 'opacity-60' : 'bg-neutral-50 font-medium'
+                            }`}
+                          >
+                            <p className="text-xs font-bold text-neutral-900">{n.title}</p>
+                            <p className="text-xs text-neutral-600 mt-0.5">{n.message}</p>
+                            <span className="text-[10px] text-neutral-400 mt-1 block">
+                              {new Date(n.timestamp).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </Link>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
               )}

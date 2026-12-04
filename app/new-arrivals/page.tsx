@@ -609,7 +609,7 @@ function NewArrivalsContent() {
                   ))}
                 </div>
 
-                {hasMore && (
+                {hasMore && productsList.length < totalCount && (
                   <div className="mt-12 text-center flex flex-col items-center gap-2">
                     <button
                       type="button"

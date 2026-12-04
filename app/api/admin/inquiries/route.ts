@@ -4,13 +4,33 @@ import {
   getAllInquiriesFromDb,
   getInquiriesStatsFromDb,
 } from '@/lib/db/repositories/inquiries';
-import { InquiryStatus, InquiryPriority, InquiryType } from '@/types/admin';
+import { InquiryStatus, InquiryPriority, InquiryType, CustomerInquiry } from '@/types/admin';
+import fs from 'fs';
+import { getDataFilePath } from '@/lib/storage/dataDir';
+
+function readFallbackInquiriesJsonl(): CustomerInquiry[] {
+  try {
+    const filePath = getDataFilePath('inquiries-fallback.jsonl');
+    if (!fs.existsSync(filePath)) return [];
+    const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/).filter((l) => l.trim().length > 0);
+    const items: CustomerInquiry[] = [];
+    for (const line of lines) {
+      try {
+        const parsed = JSON.parse(line);
+        if (parsed && parsed.id) items.push(parsed);
+      } catch {}
+    }
+    return items.reverse();
+  } catch {
+    return [];
+  }
+}
 
 export async function GET(request: NextRequest) {
+  let fallbackInquiries: CustomerInquiry[] = [];
   try {
     const auth = await requireAdmin(request, ['inquiries.view', 'inquiries.manage', 'customers.view', 'orders.view']);
     if (!auth.ok) return auth.response;
-    const session = auth.session;
 
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search') || undefined;
@@ -19,6 +39,8 @@ export async function GET(request: NextRequest) {
     const inquiryType = (searchParams.get('type') || searchParams.get('inquiryType')) as InquiryType || undefined;
     const page = parseInt(searchParams.get('page') || '1', 10);
     const limit = parseInt(searchParams.get('limit') || '50', 10);
+
+    fallbackInquiries = readFallbackInquiriesJsonl();
 
     const [{ inquiries, total }, stats] = await Promise.all([
       getAllInquiriesFromDb({
@@ -32,19 +54,43 @@ export async function GET(request: NextRequest) {
       getInquiriesStatsFromDb(),
     ]);
 
+    const merged = [...fallbackInquiries, ...inquiries];
     return NextResponse.json({
       success: true,
-      inquiries,
-      total,
+      inquiries: merged,
+      total: total + fallbackInquiries.length,
       page,
       limit,
       stats,
-    });
+    }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err: any) {
     console.error('Error fetching admin inquiries:', err);
+    const isMissingTable =
+      err?.code === 'ER_NO_SUCH_TABLE' ||
+      err?.errno === 1146 ||
+      /doesn't exist/i.test(err?.message || '');
+    if (isMissingTable) {
+      return NextResponse.json({
+        success: true,
+        inquiries: fallbackInquiries,
+        total: fallbackInquiries.length,
+        page: 1,
+        limit: 50,
+        stats: {
+          totalCount: fallbackInquiries.length,
+          newCount: fallbackInquiries.length,
+          inProgressCount: 0,
+          resolvedCount: 0,
+          highOrUrgentCount: 0,
+        },
+        setupRequired: true,
+        warning:
+          'The customer_inquiries table is missing in the database. Run scripts/migrations/add_customer_inquiries.sql in phpMyAdmin to enable inquiries. Any fallback file submissions are shown below.',
+      }, { headers: { 'Cache-Control': 'no-store' } });
+    }
     return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to fetch inquiries' },
-      { status: 500 }
+      { success: false, error: 'Failed to fetch inquiries.' },
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
     );
   }
 }

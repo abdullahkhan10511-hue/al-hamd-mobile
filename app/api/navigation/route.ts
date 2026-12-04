@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { readPersistentNavigation } from '@/lib/db/navigationStorage';
+import { getPublicCacheHeaders } from '@/lib/cacheControl';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -12,11 +13,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       { success: true, items, count: items.length },
       {
-        headers: {
-          'Cache-Control': 'no-cache, no-store, must-revalidate, max-age=0',
-          Pragma: 'no-cache',
-          Expires: '0',
-        },
+        headers: getPublicCacheHeaders(request),
       }
     );
   } catch (err: any) {

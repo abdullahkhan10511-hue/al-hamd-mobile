@@ -12,9 +12,12 @@ import { getStoreSettingsFromDb } from '@/lib/db/repositories/settings';
 import { isDbConfigured } from '@/lib/db/mysql';
 import { StoreSettings, NavigationItem } from '@/types/admin';
 import { readPersistentNavigation } from '@/lib/db/navigationStorage';
-import { readPersistentAnnouncements } from '@/lib/db/announcementsStorage';
+import { readValidPublicAnnouncements } from '@/lib/db/announcementsStorage';
 import { getServerPages } from '@/lib/db/pagesServer';
 import { readPersistentLocations } from '@/lib/db/locationStorage';
+import { getAllCategoriesFromDb } from '@/lib/db/repositories/categories';
+import { getServerActiveCategories } from '@/lib/db/categoriesServer';
+import type { Category } from '@/types';
 
 export const revalidate = 60;
 
@@ -31,6 +34,20 @@ const loadServerSettings = cache(async (): Promise<StoreSettings> => {
     }
   }
   return settings;
+});
+
+const loadServerCategories = cache(async (): Promise<Category[]> => {
+  if (isDbConfigured()) {
+    try {
+      const all = await getAllCategoriesFromDb();
+      if (Array.isArray(all) && all.length > 0) {
+        return all.filter((c) => (c as { visible?: boolean }).visible !== false && c.status !== 'inactive');
+      }
+    } catch {
+      // Fallback to local categories
+    }
+  }
+  return getServerActiveCategories();
 });
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -125,6 +142,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
   return {
     metadataBase: new URL(canonicalUrl),
+    manifest: '/manifest.json',
     alternates: {
       canonical: canonicalUrl,
     },
@@ -258,8 +276,9 @@ export default async function RootLayout({
     }));
 
   const initialNav = [...baseNav, ...pageNavItems].sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
-  const initialAnnounce = readPersistentAnnouncements().filter((a) => a.active !== false);
+  const initialAnnounce = await readValidPublicAnnouncements().catch(() => []);
   const initialLocation = readPersistentLocations().find((l) => l.isActive) || null;
+  const initialCategories = await loadServerCategories().catch(() => []);
   // Project publishedPages to header/footer navigation fields only (omit heavy blocks/content from RSC payload)
   const publishedPages = allPages
     .filter((p) => p.status === 'Published')
@@ -336,8 +355,9 @@ export default async function RootLayout({
             initialAnnouncements={initialAnnounce}
             initialPages={publishedPages}
             initialLocation={initialLocation}
+            initialCategories={initialCategories}
           />
-          <main className="flex-1">{children}</main>
+          <main className="flex-1 pb-16 sm:pb-0">{children}</main>
           <Footer initialSettings={settings} initialLocation={initialLocation} />
           <FloatingWhatsApp initialSettings={whatsappRes?.settings} />
         </Providers>

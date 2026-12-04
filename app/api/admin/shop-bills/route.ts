@@ -49,7 +49,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Access denied: Shop Bill permission required.' }, { status: 403 });
     }
 
-    const body = await request.json();
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ success: false, error: 'Invalid JSON request payload.' }, { status: 400 });
+    }
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ success: false, error: 'Invalid JSON request payload.' }, { status: 400 });
+    }
 
     if (!body.items || !Array.isArray(body.items) || body.items.length === 0) {
       return NextResponse.json(

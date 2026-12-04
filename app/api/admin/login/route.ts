@@ -9,6 +9,7 @@ import { ROLE_DEFAULT_PERMISSIONS } from '@/lib/constants/permissions';
 const COOKIE_NAME = 'alhamd_admin_session';
 
 import { checkRateLimit, getClientIp, createRateLimitResponse, resetRateLimit } from '@/lib/rateLimit';
+import { getRateLimitConfig } from '@/lib/security/rateLimitConfig';
 import {
   createSignedSessionToken,
   getAdminSessionAsync,
@@ -68,7 +69,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Rate Limiting: 20 per 15 mins per IP, 5 per 15 mins per email
-    const ipRate = await checkRateLimit(`admin_login_ip_${ip}`, 20, 15 * 60 * 1000);
+    const ipRate = await checkRateLimit(`admin_login_ip_${ip}`, getRateLimitConfig().adminLoginPer15Min, 15 * 60 * 1000);
     if (!ipRate.allowed) {
       await logActivity({
         adminEmail: 'anonymous',

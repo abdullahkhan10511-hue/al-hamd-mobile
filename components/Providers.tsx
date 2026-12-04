@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { CartProvider } from '@/context/CartContext';
 import { WishlistProvider } from '@/context/WishlistContext';
 import { SearchProvider } from '@/context/SearchContext';
@@ -20,6 +20,23 @@ const SearchModal = dynamic(
 );
 
 export function Providers({ children }: { children: React.ReactNode }) {
+  useEffect(() => {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return;
+      const keysToDelete: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i);
+        if (!k) continue;
+        if (k.startsWith('alhamd_store_') || k === 'admin_users') {
+          keysToDelete.push(k);
+        }
+      }
+      for (const k of keysToDelete) {
+        window.localStorage.removeItem(k);
+      }
+    } catch {}
+  }, []);
+
   return (
     <CustomerAuthProvider>
       <CartProvider>

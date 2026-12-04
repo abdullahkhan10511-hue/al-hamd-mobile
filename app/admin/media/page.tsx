@@ -1,15 +1,13 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { getMediaItems, uploadMediaFile, deleteMediaItem, MediaItem } from '@/lib/db/media';
+import { MediaItem } from '@/lib/db/media';
 import {
   Upload,
-  Trash2,
   Copy,
   Check,
   Search,
   Image as ImageIcon,
-  ExternalLink,
   Maximize2,
   X,
 } from 'lucide-react';
@@ -21,16 +19,20 @@ export default function AdminMediaPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [previewItem, setPreviewItem] = useState<MediaItem | null>(null);
 
-  const loadData = () => {
-    setMedia(getMediaItems());
+  const loadData = async () => {
+    try {
+      const res = await fetch('/api/admin/media', { credentials: 'include', cache: 'no-store' });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && Array.isArray(data.items)) {
+        setMedia(data.items);
+        return;
+      }
+    } catch {}
+    setMedia([]);
   };
 
   useEffect(() => {
     loadData();
-
-    const handleUpdate = () => loadData();
-    window.addEventListener('alhamd:data-updated', handleUpdate);
-    return () => window.removeEventListener('alhamd:data-updated', handleUpdate);
   }, []);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -39,17 +41,17 @@ export default function AdminMediaPage() {
 
     setIsUploading(true);
     for (let i = 0; i < files.length; i++) {
-      await uploadMediaFile(files[i]);
+      const formData = new FormData();
+      formData.append('file', files[i]);
+      formData.append('folder', 'general');
+      await fetch('/api/admin/media', {
+        method: 'POST',
+        credentials: 'include',
+        body: formData,
+      }).catch(() => {});
     }
-    loadData();
+    await loadData();
     setIsUploading(false);
-  };
-
-  const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this media asset?')) return;
-    await deleteMediaItem(id);
-    loadData();
-    if (previewItem?.id === id) setPreviewItem(null);
   };
 
   const handleCopy = (url: string, id: string) => {
@@ -134,13 +136,6 @@ export default function AdminMediaPage() {
                     className="p-2 bg-white/90 hover:bg-white text-neutral-900 rounded-lg shadow-sm transition-colors cursor-pointer"
                   >
                     {copiedId === item.id ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                  </button>
-                  <button
-                    onClick={() => handleDelete(item.id)}
-                    title="Delete Image"
-                    className="p-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg shadow-sm transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
               </div>

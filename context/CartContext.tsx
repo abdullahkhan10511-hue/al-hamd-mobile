@@ -8,6 +8,7 @@ import { getStoreSettings } from '@/lib/db/settings';
 import { isDealCurrentlyActive } from '@/lib/db/deals';
 import { useCustomerAuth } from '@/context/CustomerAuthContext';
 import { getProductEffectivePrice, getModelEffectivePrice } from '@/lib/wholesale';
+import { isProductAvailableForOnlineOrder, isProductCatalogActive } from '@/lib/catalog/availability';
 
 export interface AppliedPromoInfo {
   code: string;
@@ -73,6 +74,9 @@ interface CartContextType {
   lastAddedProduct: Product | null;
   showAddedToast: boolean;
   dismissToast: () => void;
+  allowZeroStockOnlineOrders: boolean;
+  cartNotices: string[];
+  dismissCartNotices: () => void;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
@@ -91,7 +95,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           const parsed = JSON.parse(saved);
           if (parsed && (parsed.product || parsed.itemType === 'DEAL')) return parsed;
         }
-      } catch {}
+      } catch { }
     }
     return null;
   });
@@ -101,6 +105,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [appliedDiscountPercentage, setAppliedDiscountPercentage] = useState(0);
   const [lastAddedProduct, setLastAddedProduct] = useState<Product | null>(null);
   const [showAddedToast, setShowAddedToast] = useState(false);
+  const [cartNotices, setCartNotices] = useState<string[]>([]);
+
+  const dismissCartNotices = useCallback(() => setCartNotices([]), []);
+  const [allowZeroStockOnlineOrders, setAllowZeroStockOnlineOrders] = useState(true);
   const [hasHydrated, setHasHydrated] = useState(false);
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(DEFAULT_FREE_SHIPPING_THRESHOLD);
   const [shippingFee, setShippingFee] = useState(DEFAULT_STANDARD_SHIPPING_FEE);
@@ -110,6 +118,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     try {
       const s = getStoreSettings();
       if (s) {
+        setAllowZeroStockOnlineOrders(s.allowZeroStockOnlineOrders !== false);
         setFreeShippingThreshold(s.freeShippingThreshold || DEFAULT_FREE_SHIPPING_THRESHOLD);
         setShippingFee(s.standardShippingFee ?? DEFAULT_STANDARD_SHIPPING_FEE);
       }
@@ -124,22 +133,37 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       const key = (e as CustomEvent)?.detail?.key;
       if (key && key !== 'store_settings' && key !== 'products') return;
       loadSettings();
-      // Validate existing cart items against live catalog only if cart has items
+      // Validate existing cart items against live catalog only when found in liveProds
       try {
         const liveProds = getProducts();
+        const allowZero = getStoreSettings()?.allowZeroStockOnlineOrders !== false;
+        const removedReasons: string[] = [];
         setCart((prev) => {
           if (!prev || prev.length === 0) return prev;
           let changed = false;
           const filtered = prev.filter((item) => {
             if (item.itemType === 'DEAL') return true;
             const live = liveProds.find((p) => p.id === item.product?.id);
-            const isValid = Boolean(live && live.status !== 'inactive' && live.status !== 'archived');
-            if (!isValid) changed = true;
+            if (!live) return true; // Keep item if full catalog hasn't been fetched locally
+            const isValid = isProductAvailableForOnlineOrder(live, {
+              allowZeroStock: allowZero,
+              selectedModel: item.selectedModel,
+            });
+            if (!isValid) {
+              changed = true;
+              const reason = !isProductCatalogActive(live)
+                ? 'product is no longer available'
+                : 'out of stock';
+              removedReasons.push(`"${item.product?.name || live.name}" was removed (${reason}).`);
+            }
             return isValid;
           });
           return changed ? filtered : prev;
         });
-      } catch {}
+        if (removedReasons.length > 0) {
+          setCartNotices((prev) => Array.from(new Set([...prev, ...removedReasons])));
+        }
+      } catch { }
     };
     window.addEventListener('alhamd:data-updated', handleUpdate);
     return () => window.removeEventListener('alhamd:data-updated', handleUpdate);
@@ -153,14 +177,30 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         const parsed: CartItem[] = JSON.parse(savedCart);
         if (Array.isArray(parsed)) {
           const liveProds = getProducts();
+          const allowZero = getStoreSettings()?.allowZeroStockOnlineOrders !== false;
+          const removedReasons: string[] = [];
           const valid = parsed.filter((item) => {
             if (!item) return false;
             if (item.itemType === 'DEAL') return true;
             if (!item.product) return false;
             const live = liveProds.find((p) => p.id === item.product?.id);
-            return live && live.status !== 'inactive' && live.status !== 'archived';
+            if (!live) return true; // Never silently drop items simply because product wasn't in initial cache
+            const ok = isProductAvailableForOnlineOrder(live, {
+              allowZeroStock: allowZero,
+              selectedModel: item.selectedModel,
+            });
+            if (!ok) {
+              const reason = !isProductCatalogActive(live)
+                ? 'product is no longer available'
+                : 'out of stock';
+              removedReasons.push(`"${item.product.name || live.name}" was removed (${reason}).`);
+            }
+            return ok;
           });
           setCart(valid);
+          if (removedReasons.length > 0) {
+            setCartNotices(removedReasons);
+          }
         }
       }
       const savedPromo = localStorage.getItem('al_hamd_promo');
@@ -240,8 +280,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       (product.enableColorSelection && product.colors?.length
         ? product.colors.find((c) => c.isActive !== false)?.name
         : product.variants?.colors
-        ? product.variants.colors[0].name
-        : undefined);
+          ? product.variants.colors[0].name
+          : undefined);
     const model = selectedModel;
 
     const itemKey = `${product.id}-${size || 'default'}-${color || 'default'}-${model || 'default'}`;
@@ -310,7 +350,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       if (typeof window !== 'undefined') {
         sessionStorage.removeItem('al_hamd_buy_now');
       }
-    } catch {}
+    } catch { }
   }, []);
 
   const buyNow = useCallback((
@@ -347,8 +387,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       (product.enableColorSelection && product.colors?.length
         ? product.colors.find((c) => c.isActive !== false)?.name
         : product.variants?.colors
-        ? product.variants.colors[0].name
-        : undefined);
+          ? product.variants.colors[0].name
+          : undefined);
     const model = selectedModel;
 
     const itemKey = `buynow-${product.id}-${size || 'default'}-${color || 'default'}-${model || 'default'}`;
@@ -595,7 +635,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         }
         localStorage.setItem('al_hamd_cart', JSON.stringify(syncCart));
       }
-    } catch {}
+    } catch { }
 
     const shouldOpenDrawer = options?.openDrawer ?? true;
     const shouldShowToast = options?.showToast ?? true;
@@ -822,6 +862,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       lastAddedProduct,
       showAddedToast,
       dismissToast,
+      allowZeroStockOnlineOrders,
+      cartNotices,
+      dismissCartNotices,
     }),
     [
       cart,
@@ -852,6 +895,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       lastAddedProduct,
       showAddedToast,
       dismissToast,
+      allowZeroStockOnlineOrders,
+      cartNotices,
+      dismissCartNotices,
     ]
   );
 

@@ -85,7 +85,7 @@ export default function AdminProductsPage() {
 
   // Load filter dropdown options from API
   useEffect(() => {
-    syncCategoriesFromApi()
+    syncCategoriesFromApi(true, true)
       .then((cats) => {
         if (Array.isArray(cats)) setCategories(deduplicateCategoriesById(cats));
       })

@@ -11,7 +11,16 @@ export function sanitizeProductForPublic(
   if (!product) return product;
   const clone = { ...product };
 
-  // Always strip internal cost, supplier, and margin fields from public view
+  // Always strip internal cost, supplier, margin, and internal inventory fields from public view
+  const inStockFlag =
+    typeof clone.inStock === 'boolean'
+      ? clone.inStock
+      : Array.isArray(clone.models) && clone.models.length > 0 && clone.enableModelSelection
+      ? clone.models.some((m: any) => m?.isActive !== false && (typeof m?.inStock === 'boolean' ? m.inStock : Number(m?.stock || 0) > 0))
+      : Number(clone.stock || 0) > 0;
+
+  clone.inStock = inStockFlag;
+
   delete clone.costPrice;
   delete clone.cost_price;
   delete clone.purchasePrice;
@@ -21,6 +30,19 @@ export function sanitizeProductForPublic(
   delete clone.supplier_id;
   delete clone.profit;
   delete clone.margin;
+  delete clone.stock;
+  delete clone.shopStock;
+  delete clone.shop_stock;
+  delete clone.isShopActive;
+  delete clone.is_shop_active;
+  delete clone.shopLowStockThreshold;
+  delete clone.shop_low_stock_threshold;
+  delete clone.inShopInventory;
+  delete clone.in_shop_inventory;
+  delete clone.inventoryLocation;
+  delete clone.inventory_location;
+  delete clone.lowStockThreshold;
+  delete clone.low_stock_threshold;
 
   // Wholesale pricing strictly for verified WHOLESALE or SUPER_WHOLESALE customers
   if (customerType !== 'WHOLESALE' && customerType !== 'SUPER_WHOLESALE') {
@@ -43,6 +65,7 @@ export function sanitizeProductForPublic(
   if (Array.isArray(clone.models)) {
     clone.models = clone.models.map((m: any) => {
       const mc = { ...m };
+      mc.inStock = typeof mc.inStock === 'boolean' ? mc.inStock : Number(mc.stock || 0) > 0;
       delete mc.costPrice;
       delete mc.cost_price;
       delete mc.purchasePrice;
@@ -52,6 +75,19 @@ export function sanitizeProductForPublic(
       delete mc.supplier_id;
       delete mc.profit;
       delete mc.margin;
+      delete mc.stock;
+      delete mc.shopStock;
+      delete mc.shop_stock;
+      delete mc.isShopActive;
+      delete mc.is_shop_active;
+      delete mc.shopLowStockThreshold;
+      delete mc.shop_low_stock_threshold;
+      delete mc.inShopInventory;
+      delete mc.in_shop_inventory;
+      delete mc.inventoryLocation;
+      delete mc.inventory_location;
+      delete mc.lowStockThreshold;
+      delete mc.low_stock_threshold;
 
       if (customerType !== 'WHOLESALE' && customerType !== 'SUPER_WHOLESALE') {
         delete mc.wholesalePrice;

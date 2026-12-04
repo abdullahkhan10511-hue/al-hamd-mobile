@@ -4,6 +4,10 @@ import { addNotification } from '@/lib/db/notifications';
 import { sendInquiryEmails } from '@/lib/email';
 import { InquiryType } from '@/types/admin';
 import { checkRateLimit, getClientIp, createRateLimitResponse } from '@/lib/rateLimit';
+import { getRateLimitConfig } from '@/lib/security/rateLimitConfig';
+import fs from 'fs';
+import path from 'path';
+import { getDataFilePath } from '@/lib/storage/dataDir';
 
 // In-memory rate limiting map for basic spam / double-click protection:
 // Tracks client IP or phone + timestamp
@@ -32,6 +36,11 @@ function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
+function isValidPakistaniPhone(rawPhone: string): boolean {
+  const cleaned = String(rawPhone || '').replace(/[\s\-().]/g, '');
+  return /^(\+92|92|0)[1-9][0-9]{6,12}$/.test(cleaned);
+}
+
 export async function POST(request: NextRequest) {
   try {
     let body: any;
@@ -44,7 +53,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Honeypot check: reject bots silently if honeypot fields are populated
+    // Honeypot & minimum fill-time check against automated spam
     if (body.website || body.company || body.hp || body.url) {
       return NextResponse.json({
         success: true,
@@ -52,12 +61,19 @@ export async function POST(request: NextRequest) {
         message: 'Thank you for reaching out. Your inquiry has been received.',
       });
     }
+    const formStartedAt = Number(body._formStartedAt);
+    if (Number.isFinite(formStartedAt) && formStartedAt > 0 && Date.now() - formStartedAt < 2000) {
+      return NextResponse.json(
+        { success: false, error: 'Please take a moment to complete the form before submitting.' },
+        { status: 400 }
+      );
+    }
 
-    // Rate Limiting: 5 per hour per IP, 3 per hour per phone/email
+    // Rate Limiting: 3 per 10 min per IP, 3 per hour per phone/email
     const clientIp = getClientIp(request);
-    const ipCheck = await checkRateLimit(`contact_ip_${clientIp}`, 5, 3600000);
+    const ipCheck = await checkRateLimit(`contact_ip_${clientIp}`, getRateLimitConfig().contactPer10Min, 600000);
     if (!ipCheck.allowed) {
-      return createRateLimitResponse(ipCheck.retryAfterSeconds, 'Too many inquiries from this network.');
+      return createRateLimitResponse(ipCheck.retryAfterSeconds, 'Too many requests, please wait a moment.');
     }
 
     const contactId = (body.email || body.phone || '').trim().toLowerCase();
@@ -101,10 +117,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 3. Phone validation (Required)
-    if (!phone || phone.length < 7) {
+    // 3. Phone validation (Required, Pakistani phone format)
+    if (!phone || !isValidPakistaniPhone(phone)) {
       return NextResponse.json(
-        { success: false, error: 'Valid Phone Number is required (minimum 7 characters).' },
+        { success: false, error: 'Please enter a valid Pakistani phone number (e.g. 0300-1234567 or +923001234567).' },
         { status: 400 }
       );
     }
@@ -170,17 +186,72 @@ export async function POST(request: NextRequest) {
         ? 'HIGH'
         : 'NORMAL';
 
-    // Step 1: PERSIST INQUIRY TO DATABASE FIRST
-    const inquiry = await createInquiryInDb({
-      name,
-      email: email || null,
-      phone,
-      inquiryType,
-      orderNumber: orderNumber || null,
-      subject,
-      message,
-      priority,
-    });
+    // Step 1: PERSIST INQUIRY TO DATABASE FIRST (with append-only JSONL fallback if DB insert fails)
+    let inquiry: any = null;
+    try {
+      inquiry = await createInquiryInDb({
+        name,
+        email: email || null,
+        phone,
+        inquiryType,
+        orderNumber: orderNumber || null,
+        subject,
+        message,
+        priority,
+      });
+    } catch (dbErr: any) {
+      const fallbackRef = `INQ-FB-${Date.now().toString(36).toUpperCase()}`;
+      console.error('[ContactFallback] Inquiry DB insert failed; appending to fallback JSONL:', {
+        referenceNo: fallbackRef,
+        name,
+        email,
+        phone,
+        inquiryType,
+        orderNumber,
+        subject,
+        error: dbErr?.message || String(dbErr),
+      });
+
+      const fallbackInquiry: any = {
+        id: fallbackRef,
+        referenceNo: fallbackRef,
+        name,
+        email: email || null,
+        phone,
+        inquiryType,
+        orderNumber: orderNumber || null,
+        subject,
+        message,
+        status: 'NEW',
+        priority,
+        isFallback: true,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      let savedToFallback = false;
+      try {
+        const fallbackPath = getDataFilePath('inquiries-fallback.jsonl');
+        fs.mkdirSync(path.dirname(fallbackPath), { recursive: true });
+        fs.appendFileSync(fallbackPath, JSON.stringify(fallbackInquiry) + '\n', 'utf8');
+        savedToFallback = true;
+      } catch (fileErr) {
+        console.error('[ContactFallback] Failed to append inquiries-fallback.jsonl:', fileErr);
+      }
+
+      if (!savedToFallback) {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              'Unable to save your inquiry right now. Please contact our support team via WhatsApp or telephone.',
+          },
+          { status: 503 }
+        );
+      }
+
+      inquiry = fallbackInquiry;
+    }
 
 
 
@@ -214,6 +285,20 @@ export async function POST(request: NextRequest) {
   } catch (err: any) {
     // Critical: Do NOT expose internal database errors or stack traces to customers
     console.error('Unhandled error during customer inquiry submission:', err);
+    const isMissingTable =
+      err?.code === 'ER_NO_SUCH_TABLE' ||
+      err?.errno === 1146 ||
+      /doesn't exist/i.test(err?.message || '');
+    if (isMissingTable) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            'Our inquiry form is temporarily unavailable while maintenance completes. Please contact us via WhatsApp or telephone.',
+        },
+        { status: 503 }
+      );
+    }
     return NextResponse.json(
       {
         success: false,

@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { getProductBySlug } from '@/lib/db/products';
 import { slugifyCatalogValue } from '@/lib/catalog/matching';
+import { getAvailabilityDisplay } from '@/lib/catalog/availability';
 import { useCart } from '@/context/CartContext';
 import { useWishlist } from '@/context/WishlistContext';
 import { StarRating } from '@/components/ui/StarRating';
@@ -112,11 +113,13 @@ function getProductMediaList(
 interface ProductDetailClientProps {
   initialProduct: Product;
   initialRelatedProducts?: Product[];
+  allowZeroStockOnlineOrders?: boolean;
 }
 
 export function ProductDetailClient({
   initialProduct,
   initialRelatedProducts = [],
+  allowZeroStockOnlineOrders = true,
 }: ProductDetailClientProps) {
   const router = useRouter();
   const { addToCart, buyNow } = useCart();
@@ -442,7 +445,12 @@ export function ProductDetailClient({
   const isPriceOnRequest = effectivePrice <= 0;
   const inquiryWhatsAppUrl = product ? buildProductInquiryWhatsAppUrl(product) : '';
 
-  const canAddToCart = (!isModelRequired || Boolean(selectedModel)) && !isPriceOnRequest;
+  const availability = getAvailabilityDisplay(product, {
+    allowZeroStock: allowZeroStockOnlineOrders,
+    selectedModel: selectedModelObj?.name || selectedModel,
+  });
+
+  const canAddToCart = (!isModelRequired || Boolean(selectedModel)) && !isPriceOnRequest && availability.available;
 
   const retailEffectivePrice = selectedModelObj
     ? selectedModelObj.price || product.price
@@ -451,11 +459,7 @@ export function ProductDetailClient({
   const compareAt = product.compareAtPrice || 0;
   const isDiscounted = compareAt > effectivePrice;
 
-  // Stock determination (Purchasing availability is unrestricted for all customers)
-  const currentStock = selectedModelObj
-    ? (selectedModelObj.shopStock ?? selectedModelObj.stock ?? 0)
-    : (product.shopStock ?? product.stock ?? 0);
-  const isOutOfStock = false;
+  const isOutOfStock = availability.isOutOfStock;
 
   const handleAddToCart = () => {
     if (!product || !canAddToCart) return;
@@ -560,7 +564,7 @@ export function ProductDetailClient({
             <>
               <BreadcrumbChevron className="w-3.5 h-3.5 shrink-0" />
               <Link
-                href={`/category/${product.categorySlug}`}
+                href={`/category/${encodeURIComponent(product.categorySlug || '')}`}
                 className="hover:text-neutral-950 transition-colors"
               >
                 {product.category || 'Accessories'}
@@ -571,7 +575,7 @@ export function ProductDetailClient({
             <>
               <BreadcrumbChevron className="w-3.5 h-3.5 shrink-0" />
               <Link
-                href={`/brand/${product.brandSlug || slugifyCatalogValue(product.brand)}`}
+                href={`/brand/${encodeURIComponent(product.brandSlug || slugifyCatalogValue(product.brand))}`}
                 className="hover:text-neutral-950 transition-colors"
               >
                 {product.brand}
@@ -818,9 +822,25 @@ export function ProductDetailClient({
 
               {/* Stock Indicator */}
               <div className="pt-2 flex items-center gap-2 text-xs font-semibold">
-                <span className="text-emerald-700 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-600" />
-                  In Stock · Ready for Immediate Dispatch
+                <span
+                  className={`flex items-center gap-1.5 ${
+                    availability.isOutOfStock
+                      ? 'text-rose-700'
+                      : availability.inStock
+                      ? 'text-emerald-700'
+                      : 'text-amber-700'
+                  }`}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      availability.isOutOfStock
+                        ? 'bg-rose-600'
+                        : availability.inStock
+                        ? 'bg-emerald-600'
+                        : 'bg-amber-500'
+                    }`}
+                  />
+                  {availability.label}
                 </span>
               </div>
             </div>
@@ -844,6 +864,7 @@ export function ProductDetailClient({
                     const isSelected =
                       selectedModel?.toLowerCase() === m.name.toLowerCase() ||
                       selectedModel === m.id;
+                    const modelPrice = getModelEffectivePrice(product, m, customerTier);
 
                     return (
                       <button
@@ -862,9 +883,7 @@ export function ProductDetailClient({
                             isSelected ? 'text-neutral-300' : 'text-neutral-500'
                           }`}
                         >
-                          {formatPrice(
-                            getModelEffectivePrice(product, m, customerTier)
-                          )}
+                          {modelPrice > 0 ? formatPrice(modelPrice) : 'Price on request'}
                         </div>
                       </button>
                     );
@@ -985,7 +1004,8 @@ export function ProductDetailClient({
                       type="button"
                       onClick={handleDecrement}
                       disabled={quantity <= 1}
-                      className="w-8 h-8 rounded-full flex items-center justify-center text-neutral-600 hover:bg-neutral-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      aria-label="Decrease quantity"
+                      className="w-10 h-10 rounded-full flex items-center justify-center text-neutral-600 hover:bg-neutral-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
                     >
                       <Minus className="w-3.5 h-3.5" />
                     </button>
@@ -1001,7 +1021,8 @@ export function ProductDetailClient({
                     <button
                       type="button"
                       onClick={handleIncrement}
-                      className="w-8 h-8 rounded-full flex items-center justify-center text-neutral-600 hover:bg-neutral-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      aria-label="Increase quantity"
+                      className="w-10 h-10 rounded-full flex items-center justify-center text-neutral-600 hover:bg-neutral-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>
@@ -1012,10 +1033,10 @@ export function ProductDetailClient({
                     type="button"
                     onClick={handleAddToCart}
                     disabled={!canAddToCart}
-                    className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-neutral-950 hover:bg-neutral-800 text-white text-xs sm:text-sm font-bold tracking-wider uppercase btn-motion-depth transition-colors shadow-md disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-neutral-950 hover:bg-neutral-800 text-white text-xs sm:text-sm font-bold tracking-wider uppercase btn-motion-depth transition-colors shadow-md disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                   >
                     <ShoppingBag className="w-4 h-4" />
-                    <span>Add to Cart</span>
+                    <span>{isOutOfStock ? 'Out of Stock' : 'Add to Cart'}</span>
                   </button>
 
                   {/* Wishlist Button */}
@@ -1267,7 +1288,7 @@ export function ProductDetailClient({
               </h3>
               {product.categorySlug && (
                 <Link
-                  href={`/category/${product.categorySlug}`}
+                  href={`/category/${encodeURIComponent(product.categorySlug || '')}`}
                   className="text-xs font-bold text-neutral-950 hover:underline flex items-center gap-1"
                 >
                   <span>View All in Category</span>
@@ -1409,6 +1430,37 @@ export function ProductDetailClient({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Mobile Sticky Add to Cart Bar */}
+      <div className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-neutral-200 px-4 py-2.5 flex items-center justify-between gap-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-neutral-900 truncate">{product.name}</p>
+          <p className="text-sm font-extrabold text-neutral-950 font-mono">
+            {isPriceOnRequest ? 'Price on request' : formatPrice(effectivePrice)}
+          </p>
+        </div>
+        {isPriceOnRequest ? (
+          <a
+            href={inquiryWhatsAppUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-[44px] px-4 py-2.5 rounded-full bg-[#25D366] text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 shrink-0"
+          >
+            <MessageCircle className="w-4 h-4" />
+            <span>Inquire</span>
+          </a>
+        ) : (
+          <button
+            type="button"
+            onClick={handleAddToCart}
+            disabled={!canAddToCart}
+            className="min-h-[44px] px-5 py-2.5 rounded-full bg-neutral-950 text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 shrink-0 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <ShoppingBag className="w-4 h-4" />
+            <span>{isOutOfStock ? 'Out of Stock' : 'Add to Cart'}</span>
+          </button>
+        )}
+      </div>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState, useMemo, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useMemo, useCallback, useRef } from 'react';
+import { usePathname } from 'next/navigation';
 import { Product } from '@/types';
 import { getProducts } from '@/lib/db/products';
 
@@ -15,9 +16,11 @@ interface WishlistContextType {
 const WishlistContext = createContext<WishlistContextType | undefined>(undefined);
 
 export function WishlistProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
   const [wishlist, setWishlist] = useState<string[]>([]);
   const [wishlistProducts, setWishlistProducts] = useState<Product[]>([]);
   const [hasHydrated, setHasHydrated] = useState(false);
+  const lastFetchedIdsRef = useRef<string>('');
 
   useEffect(() => {
     let active = true;
@@ -48,17 +51,23 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
     }
   }, [wishlist, hasHydrated]);
 
-  // Fetch only the product ids contained in wishlist (max 50)
+  // Fetch only the product ids contained in wishlist (max 50), only on /wishlist and deduplicated
   useEffect(() => {
     if (!hasHydrated) return;
     if (wishlist.length === 0) {
+      lastFetchedIdsRef.current = '';
       setWishlistProducts([]);
       return;
     }
+    if (pathname !== '/wishlist') return;
 
     const idsToFetch = wishlist.slice(0, 50);
+    const idsKey = idsToFetch.join(',');
+    if (lastFetchedIdsRef.current === idsKey) return;
+    lastFetchedIdsRef.current = idsKey;
+
     let isMounted = true;
-    fetch(`/api/products?ids=${idsToFetch.join(',')}&minimal=true`)
+    fetch(`/api/products?ids=${idsKey}&minimal=true`)
       .then((res) => res.json())
       .then((data) => {
         if (!isMounted) return;
@@ -78,7 +87,7 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
     return () => {
       isMounted = false;
     };
-  }, [wishlist, hasHydrated]);
+  }, [wishlist, hasHydrated, pathname]);
 
   const toggleWishlist = useCallback((productId: string) => {
     setWishlist((prev) =>

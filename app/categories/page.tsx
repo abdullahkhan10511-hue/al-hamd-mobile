@@ -6,52 +6,47 @@ import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { Search, ArrowRight, Package } from 'lucide-react';
 import { getActiveCategories, syncCategoriesFromApi, deduplicateCategoriesById } from '@/lib/db/categories';
-import { getProducts, syncProductsFromApi } from '@/lib/db/products';
-import { Category, Product } from '@/types';
+import { Category } from '@/types';
 import { getCategoryPlaceholder } from '@/lib/placeholders';
 import { PageHeader } from '@/components/layout/PageHeader';
 
 export default function CategoriesPage() {
   const [categories, setCategories] = useState<Category[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
 
   const loadData = () => {
-    setCategories(deduplicateCategoriesById(getActiveCategories()));
-    setProducts(
-      getProducts().filter(
-        (p) =>
-          (p as any).status !== 'archived' &&
-          (p as any).status !== 'inactive' &&
-          (p as any).isActive !== false
-      )
+    setCategories(
+      deduplicateCategoriesById(getActiveCategories()).filter((c) => (c.productCount || 0) > 0)
     );
   };
 
   useEffect(() => {
     loadData();
-    syncCategoriesFromApi().then(() => loadData()).catch(() => {});
-    syncProductsFromApi().then(() => loadData()).catch(() => {});
+    syncCategoriesFromApi(true)
+      .then((fresh) => {
+        if (Array.isArray(fresh) && fresh.length > 0) {
+          setCategories(
+            deduplicateCategoriesById(fresh).filter((c) => (c.productCount || 0) > 0)
+          );
+        } else {
+          loadData();
+        }
+      })
+      .catch(() => {});
 
     const handleUpdate = () => loadData();
     window.addEventListener('alhamd:data-updated', handleUpdate);
     return () => window.removeEventListener('alhamd:data-updated', handleUpdate);
   }, []);
 
-  // Compute live product counts per category
+  // Use canonical server-computed productCount (matches /category/[slug] via shared matchesCategory logic)
   const productCountMap = useMemo(() => {
     const map = new Map<string, number>();
     categories.forEach((cat) => {
-      const count = products.filter(
-        (p) =>
-          p.categorySlug?.toLowerCase() === cat.slug.toLowerCase() ||
-          p.category?.toLowerCase() === cat.name.toLowerCase() ||
-          (p as any).categoryId === cat.id
-      ).length;
-      map.set(cat.id, count > 0 ? count : (cat.productCount || 0));
+      map.set(cat.id, Number(cat.productCount || 0));
     });
     return map;
-  }, [categories, products]);
+  }, [categories]);
 
   // Filter categories by search input
   const filteredCategories = useMemo(() => {
@@ -141,7 +136,7 @@ export default function CategoriesPage() {
                   transition={{ duration: 0.35, delay: Math.min(index * 0.04, 0.4) }}
                 >
                   <Link
-                    href={`/category/${cat.slug}`}
+                    href={`/category/${encodeURIComponent(cat.slug)}`}
                     className="group flex flex-col h-full rounded-3xl overflow-hidden bg-white border border-neutral-200/90 shadow-xs hover:shadow-xl hover:border-neutral-300 transition-all duration-300 transform hover:-translate-y-1.5"
                   >
                     {/* Category Image */}

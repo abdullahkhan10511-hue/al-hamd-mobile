@@ -4,8 +4,6 @@ import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { Order } from '@/types/admin';
 import { Product } from '@/types';
-import { getOrders, syncOrdersFromApi } from '@/lib/db/orders';
-import { getProducts } from '@/lib/db/products';
 import { useAdminAuth } from '@/context/AdminAuthContext';
 import { formatPrice } from '@/lib/utils';
 import {
@@ -28,22 +26,21 @@ export default function AdminSalesPage() {
   const [endDate, setEndDate] = useState('');
   const [selectedProductFilter, setSelectedProductFilter] = useState('all');
 
-  const loadData = () => {
-    setOrders(getOrders());
-    setProducts(getProducts());
-  };
-
   useEffect(() => {
-    loadData();
-    syncOrdersFromApi(admin?.email).then((synced) => {
-      if (synced && synced.length > 0) {
-        setOrders(synced);
-      }
-    }).catch(() => {});
-
-    const handleUpdate = () => loadData();
-    window.addEventListener('alhamd:data-updated', handleUpdate);
-    return () => window.removeEventListener('alhamd:data-updated', handleUpdate);
+    let active = true;
+    Promise.all([
+      fetch('/api/orders', { credentials: 'include', cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)),
+      fetch('/api/admin/products?paginated=true&export=true', { credentials: 'include', cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)),
+    ])
+      .then(([ordData, prodData]) => {
+        if (!active) return;
+        if (ordData?.success && Array.isArray(ordData.orders)) setOrders(ordData.orders);
+        if (prodData?.success && Array.isArray(prodData.products)) setProducts(prodData.products);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [admin?.email]);
 
   // Filter orders by date range

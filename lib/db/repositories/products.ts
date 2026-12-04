@@ -8,11 +8,13 @@ import { ensureSafeMediaUrls } from '../serverMedia';
 import { serverCache } from '@/lib/cache/memoryCache';
 import { isStorefrontVisibleProduct } from '@/lib/utils';
 import { matchesBrand, matchesCategory, decodeRouteParam, slugifyCatalogValue } from '@/lib/catalog/matching';
+import { expandSearchTermGroups } from '@/lib/search/expandQuery';
 import { getActiveProductBrandCountsFromDb, getAllBrandsFromDb } from '@/lib/db/repositories/brands';
 import { getActiveProductCategoryCountsFromDb, getAllCategoriesFromDb } from '@/lib/db/repositories/categories';
 
 export function invalidateProductCache(): void {
   serverCache.invalidate('products');
+  serverCache.invalidate('admin:dashboard');
 }
 
 interface ProductRow extends RowDataPacket {
@@ -883,7 +885,7 @@ async function checkHasIsActiveColumn(): Promise<boolean> {
 }
 
 let hasShopStockColumnCache: boolean | null = null;
-async function checkHasShopStockColumn(): Promise<boolean> {
+export async function checkHasShopStockColumn(): Promise<boolean> {
   if (hasShopStockColumnCache !== null) return hasShopStockColumnCache;
   try {
     const rows = await query<RowDataPacket[]>("SHOW COLUMNS FROM products LIKE 'shop_stock'");
@@ -1012,11 +1014,30 @@ export async function getStorefrontProductsFromDb(params: StorefrontProductQuery
     }
   }
 
-  // Filter: search keyword (minimum 2 chars)
+  // Filter: search keyword (minimum 2 chars, case-insensitive, matches name/sku/brand/category/tags/models + typos/plurals)
   if (params.search && params.search.trim().length >= 2) {
-    const s = `%${params.search.trim().toLowerCase()}%`;
-    conditions.push('(LOWER(name) LIKE ? OR LOWER(sku) LIKE ? OR LOWER(brand) LIKE ? OR LOWER(description) LIKE ?)');
-    queryParams.push(s, s, s, s);
+    const [allCats, allBrands] = await Promise.all([
+      getAllCategoriesFromDb().catch(() => []),
+      getAllBrandsFromDb(false).catch(() => []),
+    ]);
+    const extraVocab = [
+      ...allCats.map((c) => c.name || ''),
+      ...allBrands.map((b) => b.name || ''),
+    ];
+    const groups = expandSearchTermGroups(params.search, extraVocab);
+    for (const variants of groups) {
+      const variantClauses: string[] = [];
+      for (const v of variants) {
+        const like = `%${v}%`;
+        variantClauses.push(
+          "(LOWER(name) LIKE ? OR LOWER(sku) LIKE ? OR LOWER(brand) LIKE ? OR LOWER(category) LIKE ? OR LOWER(category_slug) LIKE ? OR LOWER(COALESCE(tags, '')) LIKE ? OR LOWER(description) LIKE ? OR EXISTS (SELECT 1 FROM product_models pm WHERE pm.product_id = products.id AND (LOWER(pm.name) LIKE ? OR LOWER(pm.sku) LIKE ?)))"
+        );
+        queryParams.push(like, like, like, like, like, like, like, like, like);
+      }
+      if (variantClauses.length > 0) {
+        conditions.push(`(${variantClauses.join(' OR ')})`);
+      }
+    }
   }
 
   // Filter: min price
@@ -1073,7 +1094,10 @@ export async function getStorefrontProductsFromDb(params: StorefrontProductQuery
     const offset = (page - 1) * limit;
 
     // 2. SQL ORDER BY
+    const isBestSellingSort = params.sortBy === 'best-selling' || params.sortBy === 'bestseller';
     let orderBy = 'created_at DESC';
+    let salesJoin = '';
+    let ninetyDaysAgoParam: string | null = null;
     switch (params.sortBy) {
       case 'featured':
         orderBy = 'featured DESC, created_at DESC';
@@ -1095,17 +1119,34 @@ export async function getStorefrontProductsFromDb(params: StorefrontProductQuery
         orderBy = 'rating DESC, review_count DESC';
         break;
       case 'best-selling':
-      case 'bestseller':
-        orderBy = 'is_best_seller DESC, review_count DESC, created_at DESC';
+      case 'bestseller': {
+        const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)
+          .toISOString()
+          .slice(0, 19)
+          .replace('T', ' ');
+        salesJoin = `LEFT JOIN (
+          SELECT oi.product_id, SUM(oi.quantity) AS sold_qty
+          FROM order_items oi
+          INNER JOIN orders o ON o.id = oi.order_id
+          WHERE LOWER(COALESCE(o.status, 'pending')) NOT IN ('cancelled', 'refunded', 'returned', 'void', 'voided')
+            AND o.created_at >= ?
+          GROUP BY oi.product_id
+        ) sales ON sales.product_id = products.id`;
+        orderBy = 'COALESCE(sales.sold_qty, 0) DESC, is_best_seller DESC, created_at DESC';
+        ninetyDaysAgoParam = ninetyDaysAgo;
         break;
+      }
       default:
         orderBy = 'created_at DESC';
         break;
     }
 
     // 3. Paginated SQL SELECT (using numeric interpolation for safe LIMIT/OFFSET)
-    const selectSql = `SELECT * FROM products ${whereClause} ORDER BY ${orderBy} LIMIT ${limit} OFFSET ${offset}`;
-    const productRows = await query<ProductRow[]>(selectSql, queryParams);
+    const selectSql = isBestSellingSort
+      ? `SELECT products.* FROM products ${salesJoin} ${whereClause} ORDER BY ${orderBy} LIMIT ${limit} OFFSET ${offset}`
+      : `SELECT * FROM products ${whereClause} ORDER BY ${orderBy} LIMIT ${limit} OFFSET ${offset}`;
+    const selectParams = isBestSellingSort && ninetyDaysAgoParam ? [ninetyDaysAgoParam, ...queryParams] : queryParams;
+    const productRows = await query<ProductRow[]>(selectSql, selectParams);
 
     if (!productRows || productRows.length === 0) {
       return { products: [], total, page, limit, totalPages, hasMore: false };
@@ -1474,14 +1515,46 @@ export async function getProductBySlugFromDb(slug: string): Promise<(Product & {
   }, 60000);
 }
 
+async function ensureUniqueProductSlug(
+  conn: any,
+  candidate: string,
+  excludeId?: string
+): Promise<string> {
+  const ascii = String(candidate || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  const base = ascii || `product-${Date.now()}`;
+  let current = base;
+  let suffix = 2;
+
+  while (true) {
+    const [rows] = excludeId
+      ? await conn.query(
+          'SELECT id FROM products WHERE LOWER(TRIM(slug)) = ? AND id != ? LIMIT 1',
+          [current, excludeId]
+        )
+      : await conn.query(
+          'SELECT id FROM products WHERE LOWER(TRIM(slug)) = ? LIMIT 1',
+          [current]
+        );
+    if (!rows || rows.length === 0) {
+      return current;
+    }
+    current = `${base}-${suffix}`;
+    suffix += 1;
+  }
+}
+
 export async function insertProductToDb(
   data: Partial<Product & { sku?: string; lowStockThreshold?: number; trending?: boolean }>,
   adminEmail = 'system'
 ): Promise<Product & { sku: string; lowStockThreshold: number; trending?: boolean; isActive?: boolean }> {
   return withTransaction(async (conn) => {
     const id = data.id || `prod-${Date.now()}`;
-    const slug = data.slug || `product-${Date.now()}`;
     const name = (data.name || 'Untitled Product').trim();
+    const rawSlug = typeof data.slug === 'string' ? data.slug.trim() : '';
+    const slug = await ensureUniqueProductSlug(conn, rawSlug || name);
     const sku = data.sku ? data.sku.trim().toUpperCase() : `ALH-${id}`;
 
     const inventoryLocation: 'WAREHOUSE' | 'SHOP' =
@@ -1703,7 +1776,10 @@ export async function updateProductInDb(
     }
 
     const name = updates.name !== undefined ? updates.name.trim() : existing.name;
-    const slug = updates.slug !== undefined ? updates.slug.trim().toLowerCase() : existing.slug;
+    const requestedSlug = updates.slug !== undefined ? updates.slug.trim() : (existing.slug || '').trim();
+    const slug = requestedSlug
+      ? await ensureUniqueProductSlug(conn, requestedSlug, id)
+      : await ensureUniqueProductSlug(conn, name, id);
     const sku = updates.sku !== undefined ? updates.sku.trim().toUpperCase() : existing.sku;
     const finalPrice = updates.price !== undefined ? Number(updates.price) : existing.price;
     const compareAtPrice = updates.compareAtPrice !== undefined ? (updates.compareAtPrice !== null ? Number(updates.compareAtPrice) : null) : (existing.compareAtPrice || null);

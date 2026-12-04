@@ -50,3 +50,52 @@ export function writePersistentAnnouncements(items: AnnouncementItem[]): void {
     throw new Error('Failed to write announcements to persistent server storage.');
   }
 }
+
+/**
+ * Extracts a promo code referenced in announcement text (e.g. "Use code SAVE10", "Promo: EID20").
+ */
+export function extractAnnouncementPromoCode(text: string): string | null {
+  if (!text || typeof text !== 'string') return null;
+  const match = text.match(/\b(?:promo\s*code|promo|code)\s*[:\-]?\s*([A-Z0-9_-]{3,24})\b/i);
+  if (match && match[1]) {
+    return match[1].trim().toUpperCase();
+  }
+  const useMatch = text.match(/\buse\s+([A-Z0-9_-]{4,24})\b/);
+  if (useMatch && useMatch[1] && /[0-9]/.test(useMatch[1])) {
+    return useMatch[1].trim().toUpperCase();
+  }
+  return null;
+}
+
+/**
+ * Filters active announcements and hides any that advertise an inactive, missing, or expired promo code.
+ */
+export async function readValidPublicAnnouncements(): Promise<AnnouncementItem[]> {
+  const active = readPersistentAnnouncements().filter((a) => a.active !== false);
+  const { isDbConfigured } = await import('@/lib/db/mysql');
+  if (!isDbConfigured()) return active;
+
+  const { getPromoCodeByCodeFromDb } = await import('@/lib/db/repositories/promotions');
+  const now = Date.now();
+  const kept: AnnouncementItem[] = [];
+
+  for (const item of active) {
+    const code = extractAnnouncementPromoCode(item.text || '');
+    if (!code) {
+      kept.push(item);
+      continue;
+    }
+    try {
+      const promo = await getPromoCodeByCodeFromDb(code);
+      if (!promo || !promo.isActive || !promo.onlineAllowed) continue;
+      if (promo.startDate && new Date(promo.startDate).getTime() > now) continue;
+      if (promo.expiryDate && new Date(promo.expiryDate).getTime() < now) continue;
+      if (promo.usageLimit !== null && promo.usageLimit !== undefined && promo.usedCount >= promo.usageLimit) continue;
+      kept.push(item);
+    } catch {
+      // If DB check fails, hide unverified promo announcement rather than advertising an invalid code
+    }
+  }
+
+  return kept;
+}

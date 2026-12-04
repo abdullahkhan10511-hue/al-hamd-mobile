@@ -46,7 +46,7 @@ const CategoryCard = React.memo(function CategoryCard({
 
   const cardLink = (
     <Link
-      href={`/category/${category.slug}`}
+      href={`/category/${encodeURIComponent(category.slug)}`}
       tabIndex={tabIndex}
       aria-hidden={isAriaHidden ? 'true' : undefined}
       className={`group relative w-full rounded-2xl sm:rounded-3xl overflow-hidden bg-neutral-900 border border-neutral-200/80 hover:border-neutral-900 shadow-xs block ${

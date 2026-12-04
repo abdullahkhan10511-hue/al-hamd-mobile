@@ -847,6 +847,22 @@ export default function AdminSettingsPage() {
                 <span className="text-xs font-bold text-neutral-800">Enabled</span>
               </label>
             </div>
+
+            <div className="p-3.5 bg-neutral-50 border border-neutral-200/80 rounded-xl flex items-center justify-between">
+              <div>
+                <p className="font-semibold text-neutral-900">Allow orders when online stock is 0</p>
+                <p className="text-[11px] text-neutral-500">When ON, products with 0 warehouse stock can still be ordered as backorders. When OFF, they show Out of Stock.</p>
+              </div>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.allowZeroStockOnlineOrders ?? true}
+                  onChange={(e) => setSettings({ ...settings, allowZeroStockOnlineOrders: e.target.checked })}
+                  className="w-4 h-4 accent-neutral-950 rounded"
+                />
+                <span className="text-xs font-bold text-neutral-800">Enabled</span>
+              </label>
+            </div>
           </div>
         )}
 

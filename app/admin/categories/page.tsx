@@ -49,10 +49,31 @@ export default function AdminCategoriesPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [successToast, setSuccessToast] = useState<string | null>(null);
+  const [unknownGroups, setUnknownGroups] = useState<Array<{
+    categoryName: string;
+    categorySlug: string;
+    count: number;
+    suggestedTargetSlug: string | null;
+    sampleProducts: Array<{ id: string; name: string }>;
+  }>>([]);
+  const [moveTargets, setMoveTargets] = useState<Record<string, string>>({});
+  const [movingKey, setMovingKey] = useState<string | null>(null);
+
+  const loadUnknownGroups = async () => {
+    try {
+      const res = await fetch('/api/admin/categories/unknown-products', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && Array.isArray(data.groups)) {
+          setUnknownGroups(data.groups);
+        }
+      }
+    } catch {}
+  };
 
   const loadData = async () => {
     try {
-      const res = await fetch(`/api/categories?t=${Date.now()}`, { cache: 'no-store' });
+      const res = await fetch(`/api/categories?includeEmpty=true&t=${Date.now()}`, { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         if (data.success && Array.isArray(data.categories)) {
@@ -66,6 +87,7 @@ export default function AdminCategoriesPage() {
 
   useEffect(() => {
     loadData();
+    loadUnknownGroups();
     const unsub = subscribeToKey('categories', (data: Category[]) => {
       if (Array.isArray(data)) {
         setCategories(deduplicateCategoriesById(data));
@@ -315,6 +337,35 @@ export default function AdminCategoriesPage() {
 
     setCategories(copy);
     await reorderCategories(copy.map((c) => c.id), userEmail);
+  };
+
+  const handleBulkMoveUnknown = async (group: {
+    categoryName: string;
+    categorySlug: string;
+    suggestedTargetSlug: string | null;
+  }) => {
+    const key = `${group.categorySlug}||${group.categoryName}`;
+    const targetId = moveTargets[key] || (group.suggestedTargetSlug ? categories.find((c) => c.slug === group.suggestedTargetSlug)?.id : '') || '';
+    if (!targetId) return;
+    setMovingKey(key);
+    try {
+      const res = await fetch('/api/admin/categories/unknown-products', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sourceCategorySlug: group.categorySlug,
+          sourceCategoryName: group.categoryName,
+          targetCategoryId: targetId,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        triggerSuccessToast(`Moved ${data.movedCount} product(s) to ${data.targetCategory?.name || 'category'}`);
+        await Promise.all([loadData(), loadUnknownGroups()]);
+      }
+    } finally {
+      setMovingKey(null);
+    }
   };
 
   return (
@@ -696,6 +747,57 @@ export default function AdminCategoriesPage() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Products in Unknown Categories Report */}
+      {unknownGroups.length > 0 && (
+        <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-5 space-y-4">
+          <div>
+            <h2 className="text-sm font-bold text-amber-950">Products in Unknown Categories ({unknownGroups.reduce((s, g) => s + g.count, 0)})</h2>
+            <p className="text-xs text-amber-800 mt-0.5">
+              These products reference category slugs/names that do not exist in the Categories table, so they are hidden from storefront category menus.
+            </p>
+          </div>
+          <div className="space-y-2.5">
+            {unknownGroups.map((g) => {
+              const key = `${g.categorySlug}||${g.categoryName}`;
+              const suggestedCat = g.suggestedTargetSlug ? categories.find((c) => c.slug === g.suggestedTargetSlug) : undefined;
+              const selectedTarget = moveTargets[key] ?? suggestedCat?.id ?? '';
+              return (
+                <div key={key} className="bg-white border border-amber-200/80 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-neutral-900">
+                      Slug: <span className="font-mono">{g.categorySlug}</span> · Name: &ldquo;{g.categoryName}&rdquo; ({g.count} product{g.count === 1 ? '' : 's'})
+                    </p>
+                    <p className="text-[11px] text-neutral-500 truncate mt-0.5">
+                      Sample: {g.sampleProducts.map((p) => p.name).join(', ')}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <select
+                      value={selectedTarget}
+                      onChange={(e) => setMoveTargets((prev) => ({ ...prev, [key]: e.target.value }))}
+                      className="text-xs border border-neutral-200 rounded-lg px-2.5 py-1.5 bg-neutral-50"
+                    >
+                      <option value="">Select target category...</option>
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>{c.name} ({c.slug})</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={!selectedTarget || movingKey === key}
+                      onClick={() => handleBulkMoveUnknown(g)}
+                      className="px-3.5 py-1.5 rounded-lg bg-neutral-950 text-white text-xs font-semibold hover:bg-neutral-800 disabled:opacity-40 cursor-pointer"
+                    >
+                      {movingKey === key ? 'Moving...' : 'Move to Category'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Delete Confirmation Modal with AnimatePresence */}
       <AnimatePresence>

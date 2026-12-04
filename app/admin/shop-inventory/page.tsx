@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Product } from '@/types';
 import { ShopBill } from '@/types/admin';
-import { getProducts, updateProduct, syncProductsFromApi } from '@/lib/db/products';
+import { updateProduct } from '@/lib/db/products';
 import { useAdminAuth } from '@/context/AdminAuthContext';
 import { getAdminAuthHeaders } from '@/lib/permissions';
 import { CreateShopBillModal } from '@/components/admin/CreateShopBillModal';
@@ -95,8 +95,19 @@ export default function ShopInventoryPage() {
     setTimeout(() => setToastMessage(null), 4500);
   };
 
-  const loadProducts = useCallback(() => {
-    setProducts(getProducts());
+  const loadProducts = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/admin/products?paginated=true&export=true&t=${Date.now()}`, {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && Array.isArray(data.products)) {
+        setProducts(data.products);
+      }
+    } catch {
+      // Keep existing state on transient error
+    }
   }, []);
 
   const loadShopBills = useCallback(async () => {
@@ -386,7 +397,7 @@ export default function ShopInventoryPage() {
           `Shop Bill ${bill.billNumber} finalized! Stock transferred from Warehouse to Shop.`,
           'success'
         );
-        await syncProductsFromApi().catch(() => {});
+        await loadProducts();
         loadShopBills();
         loadProducts();
         if (viewingBill?.id === bill.id) {
@@ -417,7 +428,7 @@ export default function ShopInventoryPage() {
         showToast('Shop Bill voided. Stock transfer reversed successfully.', 'success');
         setVoidBillId(null);
         setVoidReason('');
-        await syncProductsFromApi().catch(() => {});
+        await loadProducts();
         loadShopBills();
         loadProducts();
       } else {

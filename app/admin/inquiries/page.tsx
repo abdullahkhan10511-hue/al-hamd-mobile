@@ -65,6 +65,7 @@ export default function AdminInquiriesPage() {
     highOrUrgentCount: 0,
   });
   const [isLoading, setIsLoading] = useState(true);
+  const [setupWarning, setSetupWarning] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<InquiryStatus | 'ALL'>('ALL');
   const [selectedPriority, setSelectedPriority] = useState<InquiryPriority | 'ALL'>('ALL');
@@ -84,10 +85,14 @@ export default function AdminInquiriesPage() {
         const data = await res.json();
         if (data.success) {
           setInquiries(data.inquiries || []);
+          setSetupWarning(data.warning || null);
           if (data.stats) {
             setStats(data.stats);
           }
         }
+      } else {
+        const errData = await res.json().catch(() => null);
+        setSetupWarning(errData?.error || 'Unable to load inquiries right now.');
       }
     } catch (err) {
       console.error('Failed to load inquiries:', err);
@@ -182,6 +187,15 @@ export default function AdminInquiriesPage() {
 
   return (
     <div className="space-y-6">
+      {setupWarning && (
+        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-bold">Database Setup Notice</p>
+            <p className="mt-0.5">{setupWarning}</p>
+          </div>
+        </div>
+      )}
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>

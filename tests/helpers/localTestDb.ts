@@ -83,8 +83,11 @@ function translateSql(sql: string, params: any[]): { sql: string; params: any[] 
   return { sql: s, params: p };
 }
 
-export function createLocalTestDb() {
-  const db = new DatabaseSync(':memory:');
+export function createLocalTestDb(dbFilePath = ':memory:') {
+  if (dbFilePath !== ':memory:') {
+    fs.mkdirSync(path.dirname(dbFilePath), { recursive: true });
+  }
+  const db = new DatabaseSync(dbFilePath);
   // Pre-create core tables if DDL conversion skips any edge syntax, then run schema.sql
   const schemaPath = path.resolve(process.cwd(), 'scripts/migrations/schema.sql');
   const schemaSql = fs.readFileSync(schemaPath, 'utf8');
@@ -110,6 +113,38 @@ export function createLocalTestDb() {
       "deal_price" REAL NOT NULL DEFAULT 0,
       "is_active" INTEGER NOT NULL DEFAULT 1
     )`,
+    `CREATE TABLE IF NOT EXISTS "shop_bills" (
+      "id" TEXT PRIMARY KEY,
+      "bill_number" TEXT NOT NULL,
+      "status" TEXT NOT NULL DEFAULT 'DRAFT',
+      "notes" TEXT NULL,
+      "created_by" TEXT NOT NULL,
+      "finalized_by" TEXT NULL,
+      "voided_by" TEXT NULL,
+      "voided_at" TEXT NULL,
+      "void_reason" TEXT NULL,
+      "created_at" TEXT DEFAULT (datetime('now')),
+      "updated_at" TEXT DEFAULT (datetime('now'))
+    )`,
+    `CREATE TABLE IF NOT EXISTS "shop_bill_items" (
+      "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+      "shop_bill_id" TEXT NOT NULL,
+      "product_id" TEXT NOT NULL,
+      "product_name" TEXT NOT NULL,
+      "sku" TEXT NULL,
+      "model_id" TEXT NULL,
+      "model_name" TEXT NULL,
+      "transfer_quantity" INTEGER NOT NULL DEFAULT 0,
+      "warehouse_stock_before" INTEGER NOT NULL DEFAULT 0,
+      "warehouse_stock_after" INTEGER NOT NULL DEFAULT 0,
+      "shop_stock_before" INTEGER NOT NULL DEFAULT 0,
+      "shop_stock_after" INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE TABLE IF NOT EXISTS "site_ui_settings" (
+      "setting_key" TEXT PRIMARY KEY,
+      "setting_value" TEXT NOT NULL,
+      "updated_at" TEXT DEFAULT (datetime('now'))
+    )`,
   ];
   for (const d of extraDdls) db.exec(d);
 
@@ -128,6 +163,7 @@ export function createLocalTestDb() {
     `ALTER TABLE "order_items" ADD COLUMN "deal_details" TEXT NULL`,
     `ALTER TABLE "order_items" ADD COLUMN "fulfilled_quantity" INTEGER NULL`,
     `ALTER TABLE "order_items" ADD COLUMN "backordered_quantity" INTEGER NULL`,
+    `ALTER TABLE "store_settings" ADD COLUMN "allow_zero_stock_orders" INTEGER DEFAULT 1`,
   ];
   for (const alt of safeAlters) {
     try {
@@ -141,6 +177,12 @@ export function createLocalTestDb() {
 
   function runSql(rawSql: string, rawParams: any[] = []) {
     const { sql, params } = translateSql(rawSql, rawParams);
+    if (/SHOW\s+COLUMNS\s+FROM\s+products\s+LIKE\s+'shop_stock'/i.test(sql)) {
+      return [[{ Field: 'shop_stock' }], []];
+    }
+    if (/INFORMATION_SCHEMA\.TABLES/i.test(sql)) {
+      return [[{ 1: 1 }], []];
+    }
     // Handle INFORMATION_SCHEMA.COLUMNS probe used by ensureOrderItemsDealSchema
     if (/INFORMATION_SCHEMA\.COLUMNS/i.test(sql)) {
       return [[

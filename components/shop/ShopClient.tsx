@@ -167,42 +167,49 @@ function ShopContent({
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const inFlightAbortRef = useRef<AbortController | null>(null);
+  const lastFetchedUrlRef = useRef<string | null>(null);
 
   const fetchProductsPage = async (pageToFetch: number, isAppending = false) => {
+    const params = new URLSearchParams();
+    params.set('page', String(pageToFetch));
+    params.set('limit', String(batchLimit));
+    params.set('minimal', 'true');
+
+    if (selectedCategory && selectedCategory !== 'all') {
+      params.set('category', selectedCategory);
+    }
+    if (selectedBrands.length > 0 && selectedBrands[0] !== 'all') {
+      params.set('brand', selectedBrands[0]);
+    }
+    if (searchQuery && searchQuery.trim().length >= 2) {
+      params.set('q', searchQuery.trim());
+    }
+    if (maxPrice < 1000000) {
+      params.set('maxPrice', String(maxPrice));
+    }
+    if (sortBy) {
+      params.set('sort', sortBy);
+    }
+
+    const requestUrl = `/api/products?${params.toString()}`;
+    if (!isAppending && lastFetchedUrlRef.current === requestUrl && productsList.length > 0) {
+      return;
+    }
+
     // Cancel in-flight requests when switching pages/filters
     if (!isAppending && inFlightAbortRef.current) {
       inFlightAbortRef.current.abort();
     }
     const abortCtrl = new AbortController();
     inFlightAbortRef.current = abortCtrl;
+    lastFetchedUrlRef.current = requestUrl;
 
     if (isAppending) {
       setIsLoadingMore(true);
     }
     setFetchError(null);
     try {
-      const params = new URLSearchParams();
-      params.set('page', String(pageToFetch));
-      params.set('limit', String(batchLimit));
-      params.set('minimal', 'true');
-
-      if (selectedCategory && selectedCategory !== 'all') {
-        params.set('category', selectedCategory);
-      }
-      if (selectedBrands.length > 0 && selectedBrands[0] !== 'all') {
-        params.set('brand', selectedBrands[0]);
-      }
-      if (searchQuery && searchQuery.trim().length >= 2) {
-        params.set('q', searchQuery.trim());
-      }
-      if (maxPrice < 1000000) {
-        params.set('maxPrice', String(maxPrice));
-      }
-      if (sortBy) {
-        params.set('sort', sortBy);
-      }
-
-      const res = await fetch(`/api/products?${params.toString()}`, { signal: abortCtrl.signal });
+      const res = await fetch(requestUrl, { signal: abortCtrl.signal });
       if (res.ok) {
         const data = await res.json();
         if (data.success && Array.isArray(data.products)) {
@@ -872,7 +879,7 @@ function ShopContent({
             )}
 
             {/* Load More Area (No Numbered Pagination) */}
-            {hasMore && (
+            {hasMore && displayProducts.length < totalCount && (
               <div className="text-center mt-12 flex flex-col items-center gap-2">
                 <button
                   type="button"

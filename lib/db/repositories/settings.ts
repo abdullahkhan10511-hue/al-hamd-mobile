@@ -42,6 +42,8 @@ interface StoreSettingsRow extends RowDataPacket {
   search_engine_description?: string | null;
   canonical_url?: string | null;
   og_image_url?: string | null;
+  allow_zero_stock_online_orders?: number | null;
+  require_admin_2fa?: number | null;
 }
 
 let checkedStoreSettingsColumns = false;
@@ -189,6 +191,14 @@ export async function getStoreSettingsFromDb(): Promise<StoreSettings> {
       deliveryMessage: r.delivery_message || undefined,
       estimatedDeliveryText: r.estimated_delivery_text || undefined,
       pakistanOnly: Boolean(r.pakistan_only),
+      allowZeroStockOnlineOrders:
+        r.allow_zero_stock_online_orders !== undefined && r.allow_zero_stock_online_orders !== null
+          ? Boolean(Number(r.allow_zero_stock_online_orders))
+          : true,
+      requireAdmin2fa:
+        r.require_admin_2fa !== undefined && r.require_admin_2fa !== null
+          ? Boolean(Number(r.require_admin_2fa))
+          : false,
       taxPercentage: Number(r.tax_percentage),
       socialLinks,
       seo: {
@@ -337,6 +347,27 @@ export async function updateStoreSettingsInDb(updates: Partial<StoreSettings>): 
     ]
   );
 
+  try {
+    const flagCols = await query<RowDataPacket[]>(
+      `SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'store_settings' AND COLUMN_NAME IN ('allow_zero_stock_online_orders', 'require_admin_2fa')`
+    );
+    const colSet = new Set((flagCols || []).map((c: any) => String(c.COLUMN_NAME).toLowerCase()));
+    if (colSet.has('allow_zero_stock_online_orders')) {
+      await execute(
+        'UPDATE store_settings SET allow_zero_stock_online_orders = ? WHERE id = 1',
+        [merged.allowZeroStockOnlineOrders !== false ? 1 : 0]
+      );
+    }
+    if (colSet.has('require_admin_2fa')) {
+      await execute(
+        'UPDATE store_settings SET require_admin_2fa = ? WHERE id = 1',
+        [merged.requireAdmin2fa ? 1 : 0]
+      );
+    }
+  } catch {
+    // Migration add_store_settings_flags.sql not yet applied
+  }
+
   invalidateStoreSettingsCache();
   return merged;
 }
@@ -410,8 +441,8 @@ export async function getBillSettingsFromDb(): Promise<BillSettings> {
     typeof templateConfig.thermalCustomWidth === 'number'
       ? templateConfig.thermalCustomWidth
       : typeof templateConfig.thermalConfig?.thermalCustomWidth === 'number'
-      ? templateConfig.thermalConfig.thermalCustomWidth
-      : 80;
+        ? templateConfig.thermalConfig.thermalCustomWidth
+        : 80;
 
   return {
     storeName: r.store_name,
@@ -464,8 +495,8 @@ export async function updateBillSettingsInDb(updates: Partial<BillSettings>, adm
     typeof updates.thermalCustomWidth === 'number'
       ? updates.thermalCustomWidth
       : typeof updates.thermalConfig?.thermalCustomWidth === 'number'
-      ? updates.thermalConfig.thermalCustomWidth
-      : current.thermalCustomWidth || 80;
+        ? updates.thermalConfig.thermalCustomWidth
+        : current.thermalCustomWidth || 80;
 
   const merged: BillSettings = {
     ...current,

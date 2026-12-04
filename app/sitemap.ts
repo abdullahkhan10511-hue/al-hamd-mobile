@@ -89,6 +89,18 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.6,
     },
     {
+      url: `${baseUrl}/faq`,
+      lastModified: new Date(),
+      changeFrequency: 'monthly',
+      priority: 0.6,
+    },
+    {
+      url: `${baseUrl}/track-order`,
+      lastModified: new Date(),
+      changeFrequency: 'monthly',
+      priority: 0.5,
+    },
+    {
       url: `${baseUrl}/blog`,
       lastModified: new Date(),
       changeFrequency: 'weekly',
@@ -218,20 +230,20 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     }
   }
 
-  // Deduplicate and filter active public products
+  // Deduplicate and filter active public products (including id-based fallback when slug is empty)
   const productMap = new Map<string, Product>();
   for (const prod of rawProducts) {
     if (
       prod &&
-      prod.slug &&
-      typeof prod.slug === 'string' &&
+      prod.id &&
       (prod as any).status !== 'inactive' &&
       (prod as any).status !== 'archived' &&
       (prod as any).isActive !== false
     ) {
-      const cleanSlug = prod.slug.trim();
-      if (cleanSlug && !productMap.has(cleanSlug)) {
-        productMap.set(cleanSlug, prod);
+      const cleanSlug = typeof prod.slug === 'string' ? prod.slug.trim() : '';
+      const key = cleanSlug || `id:${prod.id}`;
+      if (!productMap.has(key)) {
+        productMap.set(key, prod);
       }
     }
   }
@@ -244,9 +256,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       (prod as any).createdAt;
     const parsedDate = rawDate ? new Date(rawDate) : new Date();
     const lastModified = isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
+    const cleanSlug = typeof prod.slug === 'string' ? prod.slug.trim() : '';
 
     return {
-      url: `${baseUrl}/product/${encodeURIComponent(prod.slug.trim())}`,
+      url: cleanSlug
+        ? `${baseUrl}/product/${encodeURIComponent(cleanSlug)}`
+        : `${baseUrl}/p/${encodeURIComponent(prod.id)}`,
       lastModified,
       changeFrequency: 'weekly',
       priority: 0.8,

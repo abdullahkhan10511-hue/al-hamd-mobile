@@ -45,7 +45,7 @@ import {
   isDealExpired,
   isDealUpcoming,
 } from '@/lib/db/deals';
-import { getProducts, syncProductsFromApi } from '@/lib/db/products';
+import { searchAdminProductsPaginated } from '@/lib/admin/productPickerApi';
 import { getCategories } from '@/lib/db/categories';
 import { getBrands } from '@/lib/db/brands';
 import { uploadMediaFile } from '@/lib/db/media';
@@ -111,6 +111,10 @@ export default function AdminDealsPage() {
   const [selectorCategory, setSelectorCategory] = useState('all');
   const [selectorBrand, setSelectorBrand] = useState('all');
   const [selectorStockFilter, setSelectorStockFilter] = useState<'all' | 'in_stock'>('all');
+  const [selectorPage, setSelectorPage] = useState(1);
+  const [selectorTotalProducts, setSelectorTotalProducts] = useState(0);
+  const [selectorTotalPages, setSelectorTotalPages] = useState(1);
+  const [isLoadingSelectorProducts, setIsLoadingSelectorProducts] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -121,7 +125,6 @@ export default function AdminDealsPage() {
 
   const loadData = () => {
     setDeals(getDeals());
-    setProducts(getProducts());
     setCategories(getCategories());
     setBrands(getBrands());
   };
@@ -129,12 +132,46 @@ export default function AdminDealsPage() {
   useEffect(() => {
     loadData();
     syncDealsFromApi().then(() => setDeals(getDeals()));
-    syncProductsFromApi().then(() => setProducts(getProducts()));
 
     const handleUpdate = () => loadData();
     window.addEventListener('alhamd:data-updated', handleUpdate);
     return () => window.removeEventListener('alhamd:data-updated', handleUpdate);
   }, []);
+
+  useEffect(() => {
+    setSelectorPage(1);
+  }, [selectorSearch, selectorCategory, selectorBrand, selectorStockFilter]);
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setIsLoadingSelectorProducts(true);
+      try {
+        const res = await searchAdminProductsPaginated({
+          search: selectorSearch,
+          category: selectorCategory,
+          brand: selectorBrand,
+          stockStatus: selectorStockFilter === 'in_stock' ? 'in_stock' : undefined,
+          page: selectorPage,
+          limit: 25,
+        });
+        if (!cancelled) {
+          setProducts(res.products as unknown as Product[]);
+          setSelectorTotalProducts(res.total);
+          setSelectorTotalPages(res.totalPages);
+        }
+      } catch {
+        // ignore transient errors
+      } finally {
+        if (!cancelled) setIsLoadingSelectorProducts(false);
+      }
+    }, 200);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isModalOpen, selectorSearch, selectorCategory, selectorBrand, selectorStockFilter, selectorPage]);
 
   // Flatten catalog products into individual selectable shop inventory items
   const inventoryItems = useMemo<FlattenedInventoryItem[]>(() => {
@@ -185,33 +222,13 @@ export default function AdminDealsPage() {
     return list;
   }, [products]);
 
-  // Filtered inventory items for the selector
+  // Server-filtered inventory items for the selector (model variants flattened from current page)
   const filteredInventoryItems = useMemo(() => {
-    return inventoryItems.filter((item) => {
-      if (selectorCategory !== 'all' && item.category !== selectorCategory) {
-        return false;
-      }
-      if (selectorBrand !== 'all' && item.brand !== selectorBrand) {
-        return false;
-      }
-      if (selectorStockFilter === 'in_stock' && item.shopStock <= 0) {
-        return false;
-      }
-      if (selectorSearch.trim()) {
-        const query = selectorSearch.toLowerCase().trim();
-        const matchesName = item.productName.toLowerCase().includes(query);
-        const matchesSku = item.sku.toLowerCase().includes(query);
-        const matchesModel = item.modelName ? item.modelName.toLowerCase().includes(query) : false;
-        const matchesCategory = item.category.toLowerCase().includes(query);
-        const matchesBrand = item.brand.toLowerCase().includes(query);
-
-        if (!matchesName && !matchesSku && !matchesModel && !matchesCategory && !matchesBrand) {
-          return false;
-        }
-      }
-      return true;
-    });
-  }, [inventoryItems, selectorCategory, selectorBrand, selectorStockFilter, selectorSearch]);
+    if (selectorStockFilter === 'in_stock') {
+      return inventoryItems.filter((item) => item.shopStock > 0);
+    }
+    return inventoryItems;
+  }, [inventoryItems, selectorStockFilter]);
 
   // Reset and open form for new deal
   const handleOpenNewDeal = () => {
@@ -1167,7 +1184,9 @@ export default function AdminDealsPage() {
 
                   <div className="flex items-center justify-between text-[11px] text-neutral-500 pt-1 border-t border-neutral-200">
                     <span className="font-mono">
-                      Showing {filteredInventoryItems.length} items from Shop Stock
+                      {isLoadingSelectorProducts
+                        ? 'Searching products...'
+                        : `Showing ${filteredInventoryItems.length} items (${selectorTotalProducts} products total, page ${selectorPage}/${selectorTotalPages})`}
                     </span>
                     <button
                       type="button"
@@ -1265,6 +1284,31 @@ export default function AdminDealsPage() {
                     })
                   )}
                 </div>
+                {selectorTotalPages > 1 && (
+                  <div className="flex items-center justify-between text-xs text-neutral-600 pt-1">
+                    <span>
+                      Page {selectorPage} of {selectorTotalPages} ({selectorTotalProducts} products)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={selectorPage <= 1}
+                        onClick={() => setSelectorPage((p) => Math.max(1, p - 1))}
+                        className="px-3 py-1 rounded-lg border border-neutral-200 bg-white disabled:opacity-40 cursor-pointer"
+                      >
+                        Prev
+                      </button>
+                      <button
+                        type="button"
+                        disabled={selectorPage >= selectorTotalPages}
+                        onClick={() => setSelectorPage((p) => Math.min(selectorTotalPages, p + 1))}
+                        className="px-3 py-1 rounded-lg border border-neutral-200 bg-white disabled:opacity-40 cursor-pointer"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* SECTION C: Pricing & Discounts */}

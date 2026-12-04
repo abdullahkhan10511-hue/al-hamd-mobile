@@ -6,6 +6,30 @@ import type { Brand } from '@/types/admin';
  * SQL matching, URL generation, and sitemaps.
  * Handles spaces, dots, &, /, apostrophes, and preserves Urdu/Arabic script.
  */
+export function slugifyStrictAscii(value?: string | null): string {
+  if (!value || typeof value !== 'string') return '';
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+export function getProductHref(product: { id?: string | null; slug?: string | null }): string {
+  const cleanSlug = typeof product?.slug === 'string' ? product.slug.trim() : '';
+  if (cleanSlug) {
+    return `/product/${encodeURIComponent(cleanSlug)}`;
+  }
+  return `/p/${encodeURIComponent(String(product?.id || ''))}`;
+}
+
+export function getCategoryHref(slug?: string | null): string {
+  return `/category/${encodeURIComponent(String(slug || '').trim())}`;
+}
+
+export function getBrandHref(slug?: string | null): string {
+  return `/brand/${encodeURIComponent(String(slug || '').trim())}`;
+}
+
 export function slugifyCatalogValue(value?: string | null): string {
   if (!value || typeof value !== 'string') return '';
   return value
@@ -208,4 +232,39 @@ export function buildCatalogMismatchReport(
         expectedSlug: slugifyCatalogValue(c.name),
       })),
   };
+}
+
+/**
+ * Shared active-product predicate matching storefront SQL visibility rules.
+ */
+export function isActiveCatalogProduct(p: {
+  status?: string | null;
+  isActive?: boolean | null;
+}): boolean {
+  if (!p) return false;
+  if (p.isActive === false) return false;
+  const st = typeof p.status === 'string' ? p.status.trim().toLowerCase() : 'active';
+  return st !== 'inactive' && st !== 'archived' && st !== 'draft' && st !== 'hidden';
+}
+
+/**
+ * Shared category product counter used by /categories, /api/categories, and /category/[slug].
+ */
+export function countActiveProductsForCategory(
+  category: { id?: string | null; name?: string | null; slug?: string | null },
+  products: Array<{
+    category?: string | null;
+    categorySlug?: string | null;
+    categoryId?: string | null;
+    status?: string | null;
+    isActive?: boolean | null;
+  }>
+): number {
+  let count = 0;
+  for (const p of products) {
+    if (isActiveCatalogProduct(p) && matchesCategory(p, category)) {
+      count += 1;
+    }
+  }
+  return count;
 }

@@ -143,13 +143,13 @@ export function FloatingWhatsApp({ initialSettings }: FloatingWhatsAppProps) {
 
   const positionClass =
     settings.position === 'bottom_left'
-      ? 'left-4 sm:left-6 flex-row-reverse'
-      : 'right-4 sm:right-6';
+      ? 'left-3 sm:left-6 flex-row-reverse'
+      : 'right-3 sm:right-6';
 
   return (
     <div
       id="floating-whatsapp-container"
-      className={`fixed bottom-20 sm:bottom-6 z-40 flex items-center gap-2 group transition-all ${positionClass} ${
+      className={`fixed bottom-4 sm:bottom-6 z-40 flex items-center gap-2 group transition-all ${positionClass} ${
         prefersReducedMotion
           ? isVisible
             ? 'opacity-100 pointer-events-auto'
@@ -163,9 +163,9 @@ export function FloatingWhatsApp({ initialSettings }: FloatingWhatsAppProps) {
       aria-hidden={!isVisible}
       aria-label="WhatsApp Support"
     >
-      {/* Tooltip / Prompt bubble */}
+      {/* Tooltip / Prompt bubble (desktop only so it never covers mobile product cards) */}
       {showTooltip && isVisible && (
-        <div className="hidden xs:flex items-center gap-1.5 bg-white text-neutral-900 border border-neutral-200/90 shadow-lg px-3 py-1.5 rounded-full text-xs font-semibold animate-fade-in transition-all">
+        <div className="hidden sm:flex items-center gap-1.5 bg-white text-neutral-900 border border-neutral-200/90 shadow-lg px-3 py-1.5 rounded-full text-xs font-semibold animate-fade-in transition-all">
           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
           <span>Need help? Chat with us</span>
           <button
@@ -201,12 +201,12 @@ export function FloatingWhatsApp({ initialSettings }: FloatingWhatsAppProps) {
           tabIndex={isVisible ? 0 : -1}
           className={`relative ${
             settings.labelText
-              ? 'px-4 py-3 rounded-full'
-              : 'w-13 h-13 sm:w-14 sm:h-14 rounded-full'
+              ? 'px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-full min-h-[44px]'
+              : 'w-11 h-11 sm:w-14 sm:h-14 rounded-full'
           } bg-[#25D366] hover:bg-[#20ba59] active:scale-95 text-white flex items-center justify-center gap-2 shadow-lg hover:shadow-xl transition-all duration-200 focus:outline-none focus:ring-4 focus:ring-emerald-300/50 cursor-pointer`}
           aria-label={`Chat with AL-HAMD SHOP on WhatsApp (${settings.phoneNumber})`}
         >
-          <MessageCircle className="w-6 h-6 sm:w-7 sm:h-7 fill-white stroke-none shrink-0" />
+          <MessageCircle className="w-5 h-5 sm:w-7 sm:h-7 fill-white stroke-none shrink-0" />
           {settings.labelText && (
             <span className="text-xs sm:text-sm font-semibold tracking-wide pr-1 whitespace-nowrap">
               {settings.labelText}

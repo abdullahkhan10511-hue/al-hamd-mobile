@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { registerCustomerServer, sanitizeCustomer } from '@/lib/db/customers-server';
 import { checkRateLimit, getClientIp, createRateLimitResponse } from '@/lib/rateLimit';
+import { getRateLimitConfig } from '@/lib/security/rateLimitConfig';
 import { validatePasswordPolicy } from '@/lib/security/password';
 import { createSignedCustomerToken, CUSTOMER_COOKIE_NAME } from '@/lib/db/sessionToken';
 import { assertSameOrigin, createCsrfForbiddenResponse } from '@/lib/security/csrf';
@@ -19,7 +20,7 @@ export async function POST(request: NextRequest) {
 
     // 1. IP-based rate limiting to prevent automated account creation spam (10 per minute)
     const ip = getClientIp(request);
-    const rateCheck = await checkRateLimit(`customer_register_${ip}`, 5, 3600000);
+    const rateCheck = await checkRateLimit(`customer_register_${ip}`, getRateLimitConfig().customerRegisterPer15Min, 15 * 60 * 1000);
     if (!rateCheck.allowed) {
       return createRateLimitResponse(rateCheck.retryAfterSeconds, 'Too many registration attempts.');
     }

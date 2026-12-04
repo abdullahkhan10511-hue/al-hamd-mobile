@@ -70,5 +70,23 @@ describe('API Contracts & Migration Schema Integration', () => {
     const res = await postOrders(req);
     assert.ok([400, 503].includes(res.status));
   });
+
+  it('POST /api/orders returns 400 (not 500) on invalid JSON', async () => {
+    const req = new NextRequest('http://localhost:3000/api/orders', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
+      body: '{invalid-json',
+    });
+    const res = await postOrders(req);
+    assert.equal(res.status, 400);
+  });
+
+  it('GET /api/products validates sort whitelist and page >= 1 with 400', async () => {
+    const { GET: getProducts } = await import('../../app/api/products/route');
+    const badSort = await getProducts(new NextRequest('http://localhost:3000/api/products?sort=drop_table'));
+    assert.equal(badSort.status, 400);
+    const badPage = await getProducts(new NextRequest('http://localhost:3000/api/products?page=0'));
+    assert.equal(badPage.status, 400);
+  });
 });
 

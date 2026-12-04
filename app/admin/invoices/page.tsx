@@ -3,7 +3,6 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { Order } from '@/types/admin';
-import { getOrders, syncOrdersFromApi } from '@/lib/db/orders';
 import { useAdminAuth } from '@/context/AdminAuthContext';
 import { formatPrice } from '@/lib/utils';
 import InvoiceModal from '@/components/admin/InvoiceModal';
@@ -25,22 +24,19 @@ export default function AdminInvoicesPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
 
-  const loadData = () => {
-    const list = getOrders();
-    setOrders(list);
-  };
-
   useEffect(() => {
-    loadData();
-    syncOrdersFromApi(admin?.email).then((synced) => {
-      if (synced && synced.length > 0) {
-        setOrders(synced);
-      }
-    }).catch(() => {});
-
-    const handleUpdate = () => loadData();
-    window.addEventListener('alhamd:data-updated', handleUpdate);
-    return () => window.removeEventListener('alhamd:data-updated', handleUpdate);
+    let active = true;
+    fetch('/api/orders', { credentials: 'include', cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.success && Array.isArray(data.orders)) {
+          setOrders(data.orders);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [admin?.email]);
 
   const filtered = orders.filter((o) => {

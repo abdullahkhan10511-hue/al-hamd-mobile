@@ -3,8 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { Order, OrderStatus, PaymentStatus, getOrderType } from '@/types/admin';
-import { getOrders, filterAndSortOrders } from '@/lib/db/orders';
-import { persistCollection } from '@/lib/db/storage';
+import { filterAndSortOrders } from '@/lib/db/orders';
 import { getAdminAuthHeaders } from '@/lib/permissions';
 import InvoiceModal from '@/components/admin/InvoiceModal';
 import PosReceiptModal from '@/components/admin/PosReceiptModal';
@@ -33,10 +32,14 @@ import {
 
 export default function AdminOrdersPage() {
   const { admin, isManager } = useAdminAuth();
-  const [orders, setOrders] = useState<Order[]>(() => getOrders());
+  const [orders, setOrders] = useState<Order[]>([]);
   const [filteredOrders, setFilteredOrders] = useState<Order[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState(() => {
+    if (typeof window === 'undefined') return 'all';
+    const sp = new URLSearchParams(window.location.search).get('status');
+    return sp ? sp.trim().toLowerCase() : 'all';
+  });
   const [paymentFilter, setPaymentFilter] = useState('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | 'online' | 'pos' | 'wholesale' | 'super_wholesale'>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'highest' | 'lowest'>('newest');
@@ -58,32 +61,19 @@ export default function AdminOrdersPage() {
       const data = await res.json();
       if (res.ok && data.success && Array.isArray(data.orders)) {
         setOrders(data.orders);
-        await persistCollection('orders', data.orders, true);
-      } else {
-        setOrders(getOrders());
-        if (data.error) {
-          console.warn('Orders fetch warning:', data.error);
-        }
+      } else if (data.error) {
+        setStatusError(data.error);
       }
     } catch (err) {
       console.warn('Network error fetching orders:', err);
-      setOrders(getOrders());
+      setStatusError('Could not load orders from database.');
     } finally {
       setIsLoading(false);
     }
   }, [admin?.email]);
 
   useEffect(() => {
-    // 1. Initial render from cache to eliminate layout shift
-    setOrders(getOrders());
-    // 2. Authoritative server sync from production database
     fetchOrders();
-
-    const handleUpdate = () => {
-      setOrders(getOrders());
-    };
-    window.addEventListener('alhamd:data-updated', handleUpdate);
-    return () => window.removeEventListener('alhamd:data-updated', handleUpdate);
   }, [fetchOrders]);
 
   useEffect(() => {
@@ -138,11 +128,9 @@ export default function AdminOrdersPage() {
         showToast('Order status updated successfully.');
         // Re-sync from server response to ensure consistency
         if (data.order) {
-          setOrders((prev) => {
-            const next = prev.map((o) => (o.id === orderId ? { ...o, ...data.order, id: o.id } : o));
-            persistCollection('orders', next, true).catch(() => {});
-            return next;
-          });
+          setOrders((prev) =>
+            prev.map((o) => (o.id === orderId ? { ...o, ...data.order, id: o.id } : o))
+          );
         }
       }
     } catch (err: any) {

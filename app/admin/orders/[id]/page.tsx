@@ -4,7 +4,6 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Order, OrderStatus, PaymentStatus, getOrderType } from '@/types/admin';
-import { getOrderById, updateOrderStatus, verifyPayment, rejectPayment, fetchOrderByIdFromApi } from '@/lib/db/orders';
 import { formatPrice } from '@/lib/utils';
 import { useAdminAuth } from '@/context/AdminAuthContext';
 import InvoiceModal from '@/components/admin/InvoiceModal';
@@ -56,25 +55,32 @@ export default function AdminOrderDetailPage() {
 
   const reloadOrder = async () => {
     if (!orderId) return;
-    const found = getOrderById(orderId);
-    if (found) {
-      setOrder(found);
-      setStatus(found.status);
-      setPaymentStatus(found.paymentStatus);
+    setIsLoading(true);
+    try {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.success && data.order) {
+          setOrder(data.order);
+          setStatus(data.order.status);
+          setPaymentStatus(data.order.paymentStatus);
+          return;
+        }
+      }
+      setOrder(null);
+    } catch {
+      setOrder(null);
+    } finally {
       setIsLoading(false);
     }
-    const remote = await fetchOrderByIdFromApi(orderId, admin?.email);
-    if (remote) {
-      setOrder(remote);
-      setStatus(remote.status);
-      setPaymentStatus(remote.paymentStatus);
-    }
-    setIsLoading(false);
   };
 
   useEffect(() => {
     reloadOrder();
-  }, [orderId, admin?.email]);
+  }, [orderId]);
 
   if (isLoading && !order) {
     return (
@@ -107,30 +113,63 @@ export default function AdminOrderDetailPage() {
     setTimeout(() => setFeedbackMessage(null), 3500);
   };
 
-  const handleUpdateStatus = async () => {
+  const patchOrder = async (payload: Record<string, unknown>, successMsg: string) => {
+    if (!order) return false;
     setIsSaving(true);
-    await updateOrderStatus(order.id, status, paymentStatus, adminEmail);
-    reloadOrder();
-    setIsSaving(false);
-    showFeedback('Order and payment status updated successfully.');
+    try {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(order.id)}`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        showFeedback(data?.error || 'Failed to update order.');
+        return false;
+      }
+      if (data.order) {
+        setOrder(data.order);
+        setStatus(data.order.status);
+        setPaymentStatus(data.order.paymentStatus);
+      } else {
+        await reloadOrder();
+      }
+      showFeedback(successMsg);
+      return true;
+    } catch {
+      showFeedback('Network error updating order.');
+      return false;
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleUpdateStatus = async () => {
+    await patchOrder(
+      { status, paymentStatus },
+      'Order and payment status updated successfully.'
+    );
   };
 
   const handleConfirmVerification = async () => {
-    setIsSaving(true);
-    await verifyPayment(order.id, adminEmail, verifyNote || 'Verified in merchant ledger');
-    reloadOrder();
-    setIsVerifying(false);
-    setIsSaving(false);
-    showFeedback('Payment marked as Verified & Paid.');
+    const ok = await patchOrder(
+      { paymentStatus: 'Paid', note: verifyNote || 'Verified in merchant ledger' },
+      'Payment marked as Verified & Paid.'
+    );
+    if (ok) {
+      setIsVerifying(false);
+    }
   };
 
   const handleConfirmRejection = async () => {
-    setIsSaving(true);
-    await rejectPayment(order.id, adminEmail, rejectReason || 'Transaction ID not verified');
-    reloadOrder();
-    setIsRejecting(false);
-    setIsSaving(false);
-    showFeedback('Payment marked as Rejected / Failed.');
+    const ok = await patchOrder(
+      { paymentStatus: 'Failed', note: rejectReason || 'Transaction ID not verified' },
+      'Payment marked as Rejected / Failed.'
+    );
+    if (ok) {
+      setIsRejecting(false);
+    }
   };
 
   return (

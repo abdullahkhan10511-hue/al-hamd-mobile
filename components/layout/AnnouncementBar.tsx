@@ -39,12 +39,12 @@ export function AnnouncementBar({
   useEffect(() => {
     if (!initialAnnouncements) {
       loadData();
+      syncAnnouncementsFromApi().then((fresh) => {
+        if (Array.isArray(fresh)) {
+          setAnnouncements(fresh.filter((a) => a.active !== false));
+        }
+      }).catch(() => {});
     }
-    syncAnnouncementsFromApi().then((fresh) => {
-      if (Array.isArray(fresh)) {
-        setAnnouncements(fresh.filter((a) => a.active !== false));
-      }
-    }).catch(() => {});
 
     const handleUpdate = (e: Event) => {
       const key = (e as CustomEvent)?.detail?.key;
@@ -76,7 +76,7 @@ export function AnnouncementBar({
           <span>{activeSettings?.storeTagline || 'Modern Mobile Essentials'}</span>
         </div>
 
-        <div className="flex-1 flex justify-center items-center overflow-hidden h-5">
+        <div className="flex-1 flex justify-center items-center min-h-5">
           <AnimatePresence mode="wait">
             <motion.div
               key={current.id || currentIndex}
@@ -84,11 +84,11 @@ export function AnnouncementBar({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -12 }}
               transition={{ duration: 0.35, ease: 'easeInOut' }}
-              className="text-center truncate"
+              className="text-center whitespace-normal leading-snug"
             >
               <Link
                 href={current.link || '/shop'}
-                className="hover:text-neutral-300 transition-colors inline-flex items-center gap-1 font-medium tracking-wide"
+                className="hover:text-neutral-300 transition-colors inline-flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5 font-medium tracking-wide py-0.5"
               >
                 <span>{current.text}</span>
                 {current.linkText && (

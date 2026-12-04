@@ -14,7 +14,7 @@ import {
   Search,
   Image as ImageIcon,
 } from 'lucide-react';
-import { getProducts, updateProduct, syncProductsFromApi } from '@/lib/db/products';
+import { updateProduct } from '@/lib/db/products';
 import { getHomepageSections, updateHomepageSections, syncHomepageSettingsFromApi } from '@/lib/db/homepage';
 import { formatPrice } from '@/lib/utils';
 import { Product } from '@/types';
@@ -39,19 +39,51 @@ export default function AdminBestSellersPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
   const [mode, setMode] = useState<'manual' | 'automatic'>('manual');
+  const [flaggedReport, setFlaggedReport] = useState<{ flaggedCount: number; totalProducts: number } | null>(null);
+  const [isUnflagging, setIsUnflagging] = useState(false);
 
-  const loadData = () => {
-    setAllProducts(getProducts());
+  const loadFlagsReport = async () => {
+    try {
+      const res = await fetch('/api/admin/best-sellers/flags', { cache: 'no-store' });
+      if (res.ok) {
+        const d = await res.json();
+        if (d.success) setFlaggedReport({ flaggedCount: d.flaggedCount, totalProducts: d.totalProducts });
+      }
+    } catch {}
+  };
+
+  const handleBulkUnflag = async () => {
+    setIsUnflagging(true);
+    try {
+      const res = await fetch('/api/admin/best-sellers/flags', { method: 'POST' });
+      const d = await res.json();
+      if (res.ok && d.success) {
+        setSaveStatus(`Cleared Best Seller flag from ${d.unflaggedCount} product(s).`);
+        await loadFlagsReport();
+      }
+    } finally {
+      setIsUnflagging(false);
+    }
+  };
+
+  const loadData = async () => {
     setSections(getHomepageSections());
+    try {
+      const res = await fetch('/api/admin/products?paginated=true&export=true', {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && Array.isArray(data.products)) {
+        setAllProducts(data.products);
+      }
+    } catch {}
   };
 
   useEffect(() => {
     loadData();
-    syncProductsFromApi().then(() => loadData()).catch(() => {});
-    syncHomepageSettingsFromApi().then(() => loadData()).catch(() => {});
-    const handleUpdate = () => loadData();
-    window.addEventListener('alhamd:data-updated', handleUpdate);
-    return () => window.removeEventListener('alhamd:data-updated', handleUpdate);
+    loadFlagsReport();
+    syncHomepageSettingsFromApi().then(() => setSections(getHomepageSections())).catch(() => {});
   }, []);
 
   const bestSellersSection = sections.find((s) => s.id === 'best-sellers');
@@ -73,7 +105,7 @@ export default function AdminBestSellersPage() {
     await updateProduct(product.id, {
       isBestSeller: newValue,
     });
-    setAllProducts(getProducts());
+    await loadData();
     showSaved(newValue ? `Added "${product.name}" to Best Sellers.` : `Removed "${product.name}" from Best Sellers.`);
   };
 
@@ -143,6 +175,29 @@ export default function AdminBestSellersPage() {
         <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center gap-2 animate-in fade-in">
           <Check className="w-4 h-4 text-emerald-600" />
           <span>{saveStatus}</span>
+        </div>
+      )}
+
+      {flaggedReport && (
+        <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold text-amber-950">
+              Best Seller Flags Report: {flaggedReport.flaggedCount} of {flaggedReport.totalProducts} products flagged
+            </p>
+            <p className="text-[11px] text-amber-800 mt-0.5">
+              /best-sellers ranks by top sales in the last 90 days and falls back to the is_best_seller flag. Bulk unflagging resets manual flags so only real top sellers or newly chosen items appear.
+            </p>
+          </div>
+          {flaggedReport.flaggedCount > 0 && (
+            <button
+              type="button"
+              disabled={isUnflagging}
+              onClick={handleBulkUnflag}
+              className="px-4 py-2 rounded-xl bg-neutral-950 text-white text-xs font-semibold hover:bg-neutral-800 disabled:opacity-50 shrink-0 cursor-pointer"
+            >
+              {isUnflagging ? 'Unflagging...' : 'Bulk Unflag All'}
+            </button>
+          )}
         </div>
       )}
 

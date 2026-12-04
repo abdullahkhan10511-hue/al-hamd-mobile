@@ -1,0 +1,17 @@
+{
+  "name": "AL-HAMD SHOP",
+  "short_name": "AL-HAMD",
+  "description": "Genuine mobile accessories, fast chargers, cables, cases, and audio gear across Pakistan.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0a0a0a",
+  "icons": [
+    {
+      "src": "/api/favicon",
+      "sizes": "any",
+      "type": "image/x-icon"
+    }
+  ]
+}
+

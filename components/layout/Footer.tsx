@@ -97,12 +97,16 @@ export function Footer({
 
   useEffect(() => {
     loadData();
-    syncStoreSettingsFromApi().then((fresh) => {
-      if (fresh) setSettings(fresh);
-    }).catch(() => { });
-    syncShopLocationsFromApi().then((fresh) => {
-      if (fresh) setActiveLocation(fresh.find((l) => l.isActive) || null);
-    }).catch(() => { });
+    if (!initialSettings) {
+      syncStoreSettingsFromApi().then((fresh) => {
+        if (fresh) setSettings(fresh);
+      }).catch(() => { });
+    }
+    if (initialLocation === undefined) {
+      syncShopLocationsFromApi().then((fresh) => {
+        if (fresh) setActiveLocation(fresh.find((l) => l.isActive) || null);
+      }).catch(() => { });
+    }
 
     const handleUpdate = (e: Event) => {
       const key = (e as CustomEvent)?.detail?.key;
@@ -293,6 +297,22 @@ export function Footer({
                   className="hover:text-white transition-colors inline-block py-0.5"
                 >
                   Contact Us
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/track-order"
+                  className="hover:text-white transition-colors inline-block py-0.5"
+                >
+                  Track Order
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/faq"
+                  className="hover:text-white transition-colors inline-block py-0.5"
+                >
+                  FAQ
                 </Link>
               </li>
               <li>

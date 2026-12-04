@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Trash2, Minus, Plus, ShoppingBag, ShieldCheck, Tag, Package } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
@@ -21,12 +21,32 @@ export default function CartPage() {
     removeFromCart,
     promoCode,
     applyPromoCode,
+    removePromoCode,
+    cartNotices,
+    dismissCartNotices,
     isWholesale,
     isSuperWholesale,
   } = useCart();
 
   const [inputCode, setInputCode] = useState('');
   const [promoMessage, setPromoMessage] = useState<{ text: string; isError: boolean } | null>(null);
+  const hasRevalidatedPromo = useRef(false);
+
+  useEffect(() => {
+    if (hasRevalidatedPromo.current || !promoCode || cart.length === 0) return;
+    hasRevalidatedPromo.current = true;
+    const codeToCheck = promoCode;
+    applyPromoCode(codeToCheck).then((res) => {
+      if (!res.success) {
+        removePromoCode();
+        setPromoMessage({
+          text: `Promo code "${codeToCheck}" was removed: ${res.message || 'Invalid or expired.'}`,
+          isError: true,
+        });
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [promoCode, cart.length]);
 
   const handleApplyPromo = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,6 +63,20 @@ export default function CartPage() {
     return (
       <div className="min-h-[70vh] flex items-center justify-center py-20 px-4 bg-white text-center">
         <div className="max-w-md mx-auto">
+          {cartNotices.length > 0 && (
+            <div className="mb-6 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs text-left space-y-1">
+              {cartNotices.map((msg, i) => (
+                <p key={i}>{msg}</p>
+              ))}
+              <button
+                type="button"
+                onClick={dismissCartNotices}
+                className="text-[11px] font-bold underline mt-1 cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           <div className="w-16 h-16 rounded-full bg-neutral-100 text-neutral-400 mx-auto flex items-center justify-center mb-4">
             <ShoppingBag className="w-8 h-8" />
           </div>
@@ -113,7 +147,7 @@ export default function CartPage() {
                 const lineTotal = unitPrice * item.quantity;
                 const isWholesaleActive = !isDeal && (isWholesale || isSuperWholesale) && item.product.wholesalePrice && Number(item.product.wholesalePrice) > 0;
                 const validImage = item.selectedImage || getValidImageSrc(item.product?.images);
-                const itemHref = isDeal ? `/deals/${item.dealId || item.product.slug.replace(/^deal-/, '')}` : `/product/${item.product.slug}`;
+                const itemHref = isDeal ? `/deals/${encodeURIComponent(item.dealId || item.product.slug.replace(/^deal-/, ''))}` : (item.product.slug?.trim() ? `/product/${encodeURIComponent(item.product.slug.trim())}` : `/p/${encodeURIComponent(item.product.id)}`);
                 const itemName = isDeal ? (item.dealName || item.product.name) : item.product.name;
 
                 return (

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -342,6 +342,30 @@ function CheckoutContent() {
     }
     return <Smartphone className="w-5 h-5 text-neutral-900" />;
   };
+
+  const hasRevalidatedCheckoutPromo = useRef(false);
+  useEffect(() => {
+    if (!hasHydrated || hasRevalidatedCheckoutPromo.current) return;
+    if (!appliedPromo?.code) return;
+    const activeCount = buyNowItem || sessionBuyNowItem ? 1 : cart.length;
+    if (activeCount === 0) return;
+    hasRevalidatedCheckoutPromo.current = true;
+    const codeToCheck = appliedPromo.code;
+    applyPromoCode(codeToCheck, {
+      email: email.trim() || undefined,
+      phone: phone.trim() || undefined,
+      id: customer?.id,
+    }).then((result) => {
+      if (!result.success) {
+        removePromoCode();
+        setPromoFeedback({
+          text: `Promo code "${codeToCheck}" was removed: ${result.message || 'Invalid or expired.'}`,
+          isError: true,
+        });
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasHydrated, appliedPromo?.code, cart.length, buyNowItem, sessionBuyNowItem]);
 
   const handleCheckoutApplyPromo = async () => {
     if (!promoInput.trim()) return;

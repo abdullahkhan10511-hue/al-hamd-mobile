@@ -10,7 +10,7 @@ import {
 import { getServerProducts } from '@/lib/db/productsServer';
 import { isStorefrontVisibleProduct } from '@/lib/utils';
 
-export const revalidate = 60;
+export const revalidate = 300;
 
 export default async function ShopPage() {
   let initialProducts: ReturnType<typeof projectMinimalCardProduct>[] = [];
@@ -41,7 +41,7 @@ export default async function ShopPage() {
       const local = getServerProducts().filter(isStorefrontVisibleProduct);
       initialTotal = local.length;
       initialProducts = local.slice(0, 16).map(projectMinimalCardProduct);
-    } catch {}
+    } catch { }
   }
 
   return (

@@ -8,6 +8,7 @@ import { readPersistentPaymentConfig, computeAllowedCustomerTypes } from '@/lib/
 import { seedOrders } from '@/lib/db/seed';
 import { allowDevMockFallback } from '@/lib/env';
 import { checkRateLimit, getClientIp, createRateLimitResponse } from '@/lib/rateLimit';
+import { getRateLimitConfig } from '@/lib/security/rateLimitConfig';
 import { assertSameOrigin, createCsrfForbiddenResponse } from '@/lib/security/csrf';
 
 export const dynamic = 'force-dynamic';
@@ -64,12 +65,26 @@ export async function POST(request: NextRequest) {
     }
 
     const ip = getClientIp(request);
-    const rateCheck = await checkRateLimit(`order_submit_${ip}`, 10, 3600000); // 10 orders/hr per IP
+    const rateCheck = await checkRateLimit(`order_submit_${ip}`, getRateLimitConfig().ordersPer10Min, 600000); // 5 orders / 10 min per IP
     if (!rateCheck.allowed) {
-      return createRateLimitResponse(rateCheck.retryAfterSeconds, 'Too many order submissions.');
+      return createRateLimitResponse(rateCheck.retryAfterSeconds, 'Too many requests, please wait a moment.');
     }
 
-    const body = await request.json();
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: 'Invalid JSON request payload.' },
+        { status: 400 }
+      );
+    }
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json(
+        { success: false, error: 'Invalid JSON request payload.' },
+        { status: 400 }
+      );
+    }
 
     if (!body.items || !Array.isArray(body.items) || body.items.length === 0) {
       return NextResponse.json(
@@ -116,6 +131,14 @@ export async function POST(request: NextRequest) {
         { success: false, error: 'Customer contact information is required.' },
         { status: 400 }
       );
+    }
+
+    const rawPhoneDigits = String(body.customer?.phone || '').replace(/\D/g, '');
+    if (rawPhoneDigits.length >= 7) {
+      const phoneRate = await checkRateLimit(`order_phone_${rawPhoneDigits.slice(-10)}`, 5, 600000); // 5 orders / 10 min per phone
+      if (!phoneRate.allowed) {
+        return createRateLimitResponse(phoneRate.retryAfterSeconds, 'Too many requests, please wait a moment.');
+      }
     }
 
     if (!isDbConfigured()) {
@@ -404,9 +427,26 @@ export async function POST(request: NextRequest) {
 
     computedDiscount = round2(Math.min(computedSubtotal, Math.max(0, computedDiscount)));
     body.discount = computedDiscount;
-    const computedShipping = Number(body.shipping) > 0 ? round2(Number(body.shipping)) : 0;
+
+    // Compute shipping and tax strictly on the server from store_settings
+    const storeSettings = await import('@/lib/db/repositories/settings')
+      .then((m) => m.getStoreSettingsFromDb())
+      .catch(() => null);
+    const freeThreshold = Number(storeSettings?.freeShippingThreshold ?? 5000);
+    const standardFee = Number(storeSettings?.standardShippingFee ?? 250);
+    const expressFee = Number(storeSettings?.expressShippingFee ?? standardFee);
+    const taxPct = Number(storeSettings?.taxPercentage ?? 0);
+
+    const shippingMethod = String(body.shippingMethod || '').toLowerCase();
+    const baseShippingFee = shippingMethod === 'express' ? expressFee : standardFee;
+    const computedShipping =
+      freeThreshold > 0 && computedSubtotal >= freeThreshold
+        ? 0
+        : round2(Math.max(0, baseShippingFee));
     body.shipping = computedShipping;
-    const computedTax = Number(body.tax) > 0 ? round2(Number(body.tax)) : 0;
+
+    const taxableAmount = Math.max(0, computedSubtotal - computedDiscount);
+    const computedTax = taxPct > 0 ? round2((taxableAmount * taxPct) / 100) : 0;
     body.tax = computedTax;
     body.total = round2(Math.max(0, computedSubtotal - computedDiscount + computedShipping + computedTax));
 

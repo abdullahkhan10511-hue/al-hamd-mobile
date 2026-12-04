@@ -164,7 +164,7 @@ export default function BrandsPage() {
                   transition={{ duration: 0.35, delay: Math.min(index * 0.04, 0.4) }}
                 >
                   <Link
-                    href={`/brand/${brand.slug}`}
+                    href={`/brand/${encodeURIComponent(brand.slug)}`}
                     className="group flex flex-col h-full rounded-3xl overflow-hidden bg-white border border-neutral-200/90 shadow-xs hover:shadow-xl hover:border-neutral-300 transition-all duration-300 transform hover:-translate-y-1.5"
                   >
                     {/* Brand Logo Box */}

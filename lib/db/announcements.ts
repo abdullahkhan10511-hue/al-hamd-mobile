@@ -23,9 +23,7 @@ export async function syncAnnouncementsFromApi(): Promise<AnnouncementItem[]> {
 
   inFlightAnnouncementsPromise = (async () => {
     try {
-      const res = await fetch(`/api/announcements?t=${Date.now()}`, {
-        cache: 'no-store',
-      });
+      const res = await fetch('/api/announcements');
       if (res.ok) {
         const data = await res.json();
         if (data.success && Array.isArray(data.items)) {

@@ -28,6 +28,10 @@ export async function GET(request: NextRequest) {
       'pos.create_sale',
       'deals.view',
       'deals.manage',
+      'promotions.view',
+      'promotions.manage',
+      'settings.view',
+      'settings.manage',
       'shop_bills.view',
       'shop_bills.manage',
       'inventory.view',
@@ -124,8 +128,16 @@ export async function POST(request: NextRequest) {
     if (!auth.ok) return auth.response;
     const session = auth.session;
 
-    const body = await request.json();
-    if (!body.name || !body.name.trim()) {
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: 'Invalid JSON request payload.' },
+        { status: 400 }
+      );
+    }
+    if (!body || typeof body !== 'object' || !body.name || !String(body.name).trim()) {
       return NextResponse.json(
         { success: false, error: 'Product name is required.' },
         { status: 400 }

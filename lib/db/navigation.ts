@@ -73,7 +73,7 @@ export async function syncNavigationFromApi(forceFresh = false): Promise<Navigat
 
   inFlightNavigationPromise = (async () => {
     try {
-      const url = `/api/navigation?t=${Date.now()}`;
+      const url = '/api/navigation';
       const res = await fetch(url, { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();

@@ -524,6 +524,8 @@ export interface StoreSettings {
   deliveryMessage?: string;
   estimatedDeliveryText?: string;
   pakistanOnly?: boolean;
+  allowZeroStockOnlineOrders?: boolean;
+  requireAdmin2fa?: boolean;
   taxPercentage: number;
   socialLinks: SocialLinksSettings;
   seo: {

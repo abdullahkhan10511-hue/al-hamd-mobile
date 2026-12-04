@@ -100,19 +100,20 @@ export function hasCompletedCategoryApiSync(): boolean {
   return hasCompletedApiSyncSuccess;
 }
 
-export async function syncCategoriesFromApi(force = false): Promise<Category[]> {
+export async function syncCategoriesFromApi(force = false, includeEmpty = false): Promise<Category[]> {
   if (typeof window === 'undefined') return [];
   const now = Date.now();
-  if (!force && lastSyncedCategoriesTimestamp > 0 && now - lastSyncedCategoriesTimestamp < 30000) {
+  if (!force && !includeEmpty && lastSyncedCategoriesTimestamp > 0 && now - lastSyncedCategoriesTimestamp < 30000) {
     return getCategories();
   }
-  if (inFlightCategoriesPromise) {
+  if (inFlightCategoriesPromise && !includeEmpty) {
     return inFlightCategoriesPromise;
   }
 
-  inFlightCategoriesPromise = (async () => {
+  const run = async (): Promise<Category[]> => {
     try {
-      const res = await fetch(`/api/categories?t=${Date.now()}`, { cache: 'no-store' });
+      const qs = includeEmpty ? `?includeEmpty=true&t=${Date.now()}` : '';
+      const res = await fetch(`/api/categories${qs}`, includeEmpty ? { cache: 'no-store' } : undefined);
       if (res.ok) {
         const data = await res.json();
         if (data.success && Array.isArray(data.categories)) {
@@ -131,11 +132,15 @@ export async function syncCategoriesFromApi(force = false): Promise<Category[]> 
     } catch (err) {
       console.warn('API error syncing categories:', err);
     } finally {
-      inFlightCategoriesPromise = null;
+      if (!includeEmpty) inFlightCategoriesPromise = null;
     }
     return getCategories();
-  })();
+  };
 
+  if (includeEmpty) {
+    return run();
+  }
+  inFlightCategoriesPromise = run();
   return inFlightCategoriesPromise;
 }
 

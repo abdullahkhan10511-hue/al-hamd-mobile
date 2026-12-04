@@ -3,6 +3,12 @@ import type { NextRequest } from 'next/server';
 
 import { verifySignedSessionToken, verifySignedCustomerToken } from '@/lib/db/sessionToken';
 import { assertSameOrigin } from '@/lib/security/csrf';
+import {
+  getRealClientIp,
+  checkSlidingWindowLimit,
+  createSlidingRateLimitResponse,
+} from '@/lib/security/slidingRateLimit';
+import { getRateLimitConfig } from '@/lib/security/rateLimitConfig';
 
 const ADMIN_COOKIE_NAME = 'alhamd_admin_session';
 const LEGACY_ADMIN_COOKIE = 'admin_session';
@@ -144,7 +150,63 @@ export function middleware(request: NextRequest) {
         clearAdminCookies(res);
         return res;
       }
+      const limits = getRateLimitConfig();
+      const adminIp = getRealClientIp(request);
+      const adminRate = checkSlidingWindowLimit(`mw_admin_${adminIp}`, limits.adminApiPerMin, 60_000);
+      if (!adminRate.allowed) {
+        return createSlidingRateLimitResponse(adminRate.retryAfterSeconds);
+      }
     }
+    const adminRes = NextResponse.next();
+    adminRes.headers.set('Cache-Control', 'no-store');
+    return adminRes;
+  }
+
+  // Sliding-window rate limiting on public GET APIs & Search, plus no-store on sensitive APIs
+  if (pathname.startsWith('/api/')) {
+    const adminCookieForApi =
+      request.cookies.get(ADMIN_COOKIE_NAME)?.value ||
+      request.cookies.get(LEGACY_ADMIN_COOKIE)?.value;
+    const hasValidAdmin = parseValidAdminSession(adminCookieForApi);
+
+    if (method === 'GET' && !hasValidAdmin) {
+      const clientIp = getRealClientIp(request);
+      const limits = getRateLimitConfig();
+      const isSearch = pathname === '/api/products' && Boolean(request.nextUrl.searchParams.get('q'));
+      if (isSearch) {
+        const searchRate = checkSlidingWindowLimit(`mw_search_${clientIp}`, limits.searchPerMin, 60_000);
+        if (!searchRate.allowed) {
+          return createSlidingRateLimitResponse(searchRate.retryAfterSeconds);
+        }
+      } else if (
+        pathname === '/api/products' ||
+        pathname === '/api/categories' ||
+        pathname === '/api/navigation' ||
+        pathname === '/api/settings' ||
+        pathname === '/api/announcements' ||
+        pathname === '/api/pages' ||
+        pathname === '/api/locations' ||
+        pathname === '/api/homepage-settings' ||
+        pathname === '/api/ui-settings' ||
+        pathname === '/api/deals'
+      ) {
+        const pubRate = checkSlidingWindowLimit(`mw_pub_${clientIp}`, limits.publicGetPerMin, 60_000);
+        if (!pubRate.allowed) {
+          return createSlidingRateLimitResponse(pubRate.retryAfterSeconds);
+        }
+      }
+    }
+
+    if (
+      pathname.startsWith('/api/auth') ||
+      pathname.startsWith('/api/orders') ||
+      pathname.startsWith('/api/contact')
+    ) {
+      const privRes = NextResponse.next();
+      privRes.headers.set('Cache-Control', 'no-store');
+      return privRes;
+    }
+
     return NextResponse.next();
   }
 

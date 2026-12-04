@@ -18,7 +18,7 @@ import {
   Search,
   Image as ImageIcon,
 } from 'lucide-react';
-import { getProducts, updateProduct, syncProductsFromApi } from '@/lib/db/products';
+import { updateProduct } from '@/lib/db/products';
 import { getHomepageSections, updateHomepageSections, syncHomepageSettingsFromApi } from '@/lib/db/homepage';
 import { formatPrice } from '@/lib/utils';
 import { Product } from '@/types';
@@ -43,18 +43,23 @@ export default function AdminNewArrivalsPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
 
-  const loadData = () => {
-    setAllProducts(getProducts());
+  const loadData = async () => {
     setSections(getHomepageSections());
+    try {
+      const res = await fetch('/api/admin/products?paginated=true&export=true', {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && Array.isArray(data.products)) {
+        setAllProducts(data.products);
+      }
+    } catch {}
   };
 
   useEffect(() => {
     loadData();
-    syncProductsFromApi().then(() => loadData()).catch(() => {});
-    syncHomepageSettingsFromApi().then(() => loadData()).catch(() => {});
-    const handleUpdate = () => loadData();
-    window.addEventListener('alhamd:data-updated', handleUpdate);
-    return () => window.removeEventListener('alhamd:data-updated', handleUpdate);
+    syncHomepageSettingsFromApi().then(() => setSections(getHomepageSections())).catch(() => {});
   }, []);
 
   const newArrivalsSection = sections.find((s) => s.id === 'new-arrivals');
@@ -77,7 +82,7 @@ export default function AdminNewArrivalsPage() {
       isNewArrival: newValue,
       isNew: newValue,
     });
-    setAllProducts(getProducts());
+    await loadData();
     showSaved(newValue ? `Added "${product.name}" to New Arrivals.` : `Removed "${product.name}" from New Arrivals.`);
   };
 

@@ -13,6 +13,7 @@ import { allowDevMockFallback } from '@/lib/env';
 import { getPublicCacheHeaders } from '@/lib/cacheControl';
 import { getVerifiedReviewStats, isStorefrontVisibleProduct } from '@/lib/utils';
 import { matchesCategory, matchesBrand } from '@/lib/catalog/matching';
+import { expandSearchTermGroups, matchesSearchGroups } from '@/lib/search/expandQuery';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -28,7 +29,25 @@ export async function GET(request: NextRequest) {
     const idsParam = searchParams.get('ids');
     const limitParam = searchParams.get('limit');
     const pageParam = searchParams.get('page');
-    const sortBy = searchParams.get('sortBy') || searchParams.get('sort') || 'featured';
+    const ALLOWED_SORTS = new Set([
+      'featured',
+      'newest',
+      'price-asc',
+      'price-low',
+      'price-desc',
+      'price-high',
+      'rating',
+      'best-selling',
+      'bestseller',
+    ]);
+    const rawSort = (searchParams.get('sortBy') || searchParams.get('sort') || 'featured').trim().toLowerCase();
+    if (!ALLOWED_SORTS.has(rawSort)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid sort parameter.' },
+        { status: 400 }
+      );
+    }
+    const sortBy = rawSort;
     const inStockOnly = searchParams.get('inStock') === 'true' || searchParams.get('inStockOnly') === 'true';
     const minPriceParam = searchParams.get('minPrice') || searchParams.get('min_price');
     const maxPriceParam = searchParams.get('maxPrice') || searchParams.get('max_price');
@@ -60,7 +79,44 @@ export async function GET(request: NextRequest) {
       if (isAdmin) {
         return sanitizeProductsForSession(prods, adminSession);
       }
-      return sanitizeProductsForPublic(prods, customerTier);
+      const sanitized = sanitizeProductsForPublic(prods, customerTier);
+      if (minimal) {
+        return sanitized.map((p: any) => ({
+          id: p.id,
+          name: p.name,
+          slug: p.slug,
+          price: p.price,
+          compareAtPrice: p.compareAtPrice,
+          ...(p.wholesalePrice !== undefined ? { wholesalePrice: p.wholesalePrice } : {}),
+          ...(p.superWholesalePrice !== undefined ? { superWholesalePrice: p.superWholesalePrice } : {}),
+          images: Array.isArray(p.images) ? p.images.slice(0, 2) : [],
+          category: p.category,
+          categorySlug: p.categorySlug,
+          brand: p.brand,
+          brandSlug: p.brandSlug,
+          inStock: Boolean(p.inStock),
+          isBestSeller: Boolean(p.isBestSeller),
+          isNew: Boolean(p.isNew),
+          isNewArrival: Boolean(p.isNewArrival),
+          rating: p.rating,
+          reviewCount: p.reviewCount,
+          approvedRating: p.approvedRating,
+          approvedReviewCount: p.approvedReviewCount,
+          enableModelSelection: Boolean(p.enableModelSelection),
+          ...(Array.isArray(p.models)
+            ? {
+                models: p.models.map((m: any) => ({
+                  id: m.id,
+                  name: m.name,
+                  price: m.price,
+                  inStock: Boolean(m.inStock),
+                  isActive: m.isActive,
+                })),
+              }
+            : {}),
+        }));
+      }
+      return sanitized;
     };
 
     // Single item by slug lookup
@@ -138,8 +194,14 @@ export async function GET(request: NextRequest) {
     const maxAllowedLimit = isAdmin ? 500 : 60;
     const limit = Math.max(1, Math.min(isNaN(parsedLimit) ? 24 : parsedLimit, maxAllowedLimit));
 
-    const parsedPage = parseInt(pageParam || '1', 10);
-    const page = Math.max(1, isNaN(parsedPage) ? 1 : parsedPage);
+    const parsedPage = pageParam !== null ? parseInt(pageParam, 10) : 1;
+    if (pageParam !== null && (isNaN(parsedPage) || parsedPage < 1)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid page parameter (must be >= 1).' },
+        { status: 400 }
+      );
+    }
+    const page = Math.max(1, parsedPage);
 
     // If search term is provided but shorter than 2 chars, return empty results
     if (search && search.trim().length < 2) {
@@ -231,14 +293,8 @@ export async function GET(request: NextRequest) {
     }
 
     if (search) {
-      const q = search.trim().toLowerCase();
-      devList = devList.filter(
-        (p) =>
-          p.name?.toLowerCase().includes(q) ||
-          p.sku?.toLowerCase().includes(q) ||
-          p.brand?.toLowerCase().includes(q) ||
-          p.description?.toLowerCase().includes(q)
-      );
+      const groups = expandSearchTermGroups(search);
+      devList = devList.filter((p) => matchesSearchGroups(p, groups));
     }
 
     if (inStockOnly) {

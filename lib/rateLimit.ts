@@ -2,6 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { isDbConfigured, execute, query } from './db/mysql';
 import { RowDataPacket } from 'mysql2/promise';
+import {
+  getRealClientIp,
+  checkSlidingWindowLimit,
+  createSlidingRateLimitResponse,
+} from './security/slidingRateLimit';
+
+export { checkSlidingWindowLimit };
 
 interface RateLimitRecord {
   count: number;
@@ -39,40 +46,7 @@ function hashKey(key: string): string {
  * - Otherwise falls back strictly to the socket address or 'unknown'. Never blindly trusts client-supplied headers.
  */
 export function getClientIp(request: NextRequest): string {
-  const trustProxy = (process.env.TRUST_PROXY || '').toLowerCase().trim() === 'true';
-
-  if (trustProxy) {
-    const forwardedFor = request.headers.get('x-forwarded-for');
-    if (forwardedFor) {
-      const parts = forwardedFor
-        .split(',')
-        .map((p) => p.trim())
-        .filter(Boolean);
-      if (parts.length > 0) {
-        const hops = Math.max(1, parseInt(process.env.TRUSTED_PROXY_HOPS || '1', 10));
-        const index = Math.max(0, parts.length - hops);
-        return parts[index];
-      }
-    }
-
-    const cfIp = request.headers.get('cf-connecting-ip');
-    if (cfIp && cfIp.trim()) {
-      return cfIp.trim();
-    }
-
-    const realIp = request.headers.get('x-real-ip');
-    if (realIp && realIp.trim()) {
-      return realIp.trim();
-    }
-  }
-
-  // NextRequest / standard node socket fallback
-  const socketIp =
-    (request as any).ip ||
-    (request as any).socket?.remoteAddress ||
-    'unknown';
-
-  return socketIp;
+  return getRealClientIp(request);
 }
 
 interface RateLimitRow extends RowDataPacket {
@@ -204,19 +178,7 @@ export async function resetRateLimit(key: string): Promise<void> {
  */
 export function createRateLimitResponse(
   retryAfterSeconds: number,
-  message = 'Too many requests. Please try again later.'
+  message = 'Too many requests, please wait a moment.'
 ): NextResponse {
-  return NextResponse.json(
-    {
-      success: false,
-      error: `${message} Please try again in ${retryAfterSeconds} seconds.`,
-      retryAfter: retryAfterSeconds,
-    },
-    {
-      status: 429,
-      headers: {
-        'Retry-After': String(retryAfterSeconds),
-      },
-    }
-  );
+  return createSlidingRateLimitResponse(retryAfterSeconds, message);
 }

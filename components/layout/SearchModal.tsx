@@ -226,7 +226,7 @@ export function SearchModal() {
       addRecentSearch(searchQuery.trim());
     }
     closeSearch();
-    router.push(`/product/${slug}`);
+    router.push(`/product/${encodeURIComponent(slug.trim())}`);
   };
 
   const handleViewAllResults = () => {

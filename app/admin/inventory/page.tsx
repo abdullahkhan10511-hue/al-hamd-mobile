@@ -5,13 +5,11 @@ import Link from 'next/link';
 import { Product } from '@/types';
 import { InventoryLog } from '@/types/admin';
 import {
-  getProducts,
   setProductStock,
   setProductLowStockThreshold,
   getWarningThreshold,
   setModelStock,
   setProductModelsStock,
-  syncProductsFromApi,
 } from '@/lib/db/products';
 import { getInventoryLogs, syncInventoryLogsFromApi } from '@/lib/db/inventory';
 import { useAdminAuth } from '@/context/AdminAuthContext';
@@ -43,7 +41,13 @@ export default function AdminInventoryPage() {
   const [logs, setLogs] = useState<InventoryLog[]>([]);
   const [activeTab, setActiveTab] = useState<'stock' | 'history'>('stock');
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterStatus, setFilterStatus] = useState<'all' | 'low' | 'out'>('all');
+  const [filterStatus, setFilterStatus] = useState<'all' | 'low' | 'out'>(() => {
+    if (typeof window === 'undefined') return 'all';
+    const f = new URLSearchParams(window.location.search).get('filter');
+    if (f === 'low-stock' || f === 'low') return 'low';
+    if (f === 'out-of-stock' || f === 'out') return 'out';
+    return 'all';
+  });
 
   // Interactive Quick Adjust State
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -84,49 +88,47 @@ export default function AdminInventoryPage() {
   };
 
   const loadData = useCallback(async (forceFresh = false) => {
-    // 1. Immediately display local cached items for zero delay
-    setProducts(getProducts());
-    setLogs(getInventoryLogs());
-
-    // 2. If fresh requested or initial background sync, fetch from API
     if (forceFresh) {
       setIsRefreshing(true);
-      try {
-        const freshProducts = await syncProductsFromApi(true);
-        if (freshProducts && freshProducts.length > 0) {
-          setProducts(freshProducts);
-        }
-        await syncInventoryLogsFromApi(true);
-        setLogs(getInventoryLogs());
-        showToast('Inventory synced with database.', 'success');
-      } catch {
-        showToast('Failed to sync latest inventory data.', 'error');
-      } finally {
-        setIsRefreshing(false);
+    }
+    try {
+      const [prodRes, logsRes] = await Promise.all([
+        fetch(`/api/admin/products?paginated=true&export=true&t=${Date.now()}`, {
+          credentials: 'include',
+          cache: 'no-store',
+        }),
+        syncInventoryLogsFromApi(true).catch(() => null),
+      ]);
+      const prodData = await prodRes.json().catch(() => null);
+      if (prodRes.ok && prodData?.success && Array.isArray(prodData.products)) {
+        setProducts(prodData.products);
+      } else if (forceFresh) {
+        showToast(prodData?.error || 'Failed to sync latest inventory data.', 'error');
       }
+      if (Array.isArray(logsRes)) {
+        setLogs(logsRes);
+      } else {
+        setLogs(getInventoryLogs());
+      }
+      if (forceFresh && prodRes.ok) {
+        showToast('Inventory synced with database.', 'success');
+      }
+    } catch {
+      if (forceFresh) {
+        showToast('Failed to sync latest inventory data.', 'error');
+      }
+    } finally {
+      setIsRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
-    loadData();
-
-    // Async background sync on initial page load to verify persistence against server
-    syncProductsFromApi(true).then((fresh) => {
-      if (fresh && fresh.length > 0) setProducts(fresh);
-    }).catch(() => {});
-    syncInventoryLogsFromApi(true).then((freshLogs) => {
-      if (freshLogs && freshLogs.length > 0) setLogs(freshLogs);
-    }).catch(() => {});
-
-    const handleUpdate = () => {
-      setProducts(getProducts());
-      setLogs(getInventoryLogs());
-    };
-    window.addEventListener('alhamd:data-updated', handleUpdate);
-    return () => window.removeEventListener('alhamd:data-updated', handleUpdate);
+    loadData(false);
   }, [loadData]);
 
-  const warehouseProducts = products.filter((p) => p.inventoryLocation !== 'SHOP');
+  const warehouseProducts = products.filter(
+    (p) => p.inventoryLocation !== 'SHOP' && p.status === 'active' && (p as any).isActive !== false
+  );
   const totalSKUs = warehouseProducts.length;
   const outOfStockItems = warehouseProducts.filter((p) => p.stock <= 0);
   const lowStockItems = warehouseProducts.filter((p) => p.stock > 0 && p.stock <= getWarningThreshold(p));

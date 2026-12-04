@@ -159,5 +159,22 @@ test.describe('Step 31: Listing Stability & Light Page Headers', () => {
       }
     }
   });
+
+  test('New info pages, manifest.json, and non-duplicated page titles work cleanly', async ({ page, request }) => {
+    const manifestRes = await request.get(`${BASE_URL}/manifest.json`);
+    expect(manifestRes.status()).toBe(200);
+    const manifestJson = await manifestRes.json();
+    expect(manifestJson.name).toBeTruthy();
+
+    await page.goto(`${BASE_URL}/return-policy`, { waitUntil: 'domcontentloaded' });
+    expect(page.url()).toContain('/refund-policy');
+
+    for (const route of ['/faq', '/track-order', '/about', '/contact', '/search?q=charger']) {
+      await page.goto(`${BASE_URL}${route}`, { waitUntil: 'domcontentloaded' });
+      const title = await page.title();
+      const occurrences = title.split('AL-HAMD SHOP').length - 1;
+      expect(occurrences, `Duplicate site name in title "${title}" on ${route}`).toBeLessThanOrEqual(1);
+    }
+  });
 });
 

@@ -7,6 +7,7 @@ import { isDbConfigured } from '@/lib/db/mysql';
 import { getCustomerByEmailFromDb } from '@/lib/db/repositories/customers';
 import { getStaffByEmailFromDb } from '@/lib/db/repositories/staff';
 import { checkRateLimit, getClientIp, createRateLimitResponse } from '@/lib/rateLimit';
+import { getRateLimitConfig } from '@/lib/security/rateLimitConfig';
 
 const GENERIC_SUCCESS_MESSAGE =
   'If an account associated with this email address exists, you will receive password reset instructions shortly.';
@@ -14,7 +15,7 @@ const GENERIC_SUCCESS_MESSAGE =
 export async function POST(request: NextRequest) {
   try {
     const ip = getClientIp(request);
-    const ipRate = await checkRateLimit(`forgot_pw_ip_${ip}`, 10, 3600000);
+    const ipRate = await checkRateLimit(`forgot_pw_ip_${ip}`, getRateLimitConfig().forgotPasswordPer15Min, 15 * 60 * 1000);
     if (!ipRate.allowed) {
       return createRateLimitResponse(ipRate.retryAfterSeconds, 'Too many password reset requests from this network.');
     }

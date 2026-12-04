@@ -3,7 +3,6 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { Customer, Order } from '@/types/admin';
-import { getCustomers, getCustomerOrders, updateCustomerStatus } from '@/lib/db/customers';
 import { useAdminAuth } from '@/context/AdminAuthContext';
 import {
   Users,
@@ -43,32 +42,55 @@ export default function AdminCustomersPage() {
   const [errorMessage, setErrorMessage] = useState('');
 
   const loadData = async () => {
-    const list = await getCustomers();
-    setCustomers(list);
+    try {
+      const res = await fetch('/api/admin/customers', {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && Array.isArray(data.customers)) {
+        setCustomers(data.customers);
+      } else {
+        setErrorMessage(data?.error || 'Could not load customers from database.');
+      }
+    } catch {
+      setErrorMessage('Network error loading customers.');
+    }
   };
 
   useEffect(() => {
     loadData();
-
-    const handleUpdate = () => loadData();
-    window.addEventListener('alhamd:data-updated', handleUpdate);
-    return () => window.removeEventListener('alhamd:data-updated', handleUpdate);
   }, []);
 
   const openCustomerProfile = async (customer: Customer) => {
     setSelectedCustomer(customer);
     setLoadingOrders(true);
-    const orders = await getCustomerOrders(customer.email || customer.shopName || customer.id);
-    setCustomerOrders(orders);
-    setLoadingOrders(false);
+    try {
+      const res = await fetch(`/api/admin/customers/${encodeURIComponent(customer.id)}`, {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      const data = await res.json().catch(() => null);
+      setCustomerOrders(res.ok && data?.success && Array.isArray(data.orders) ? data.orders : []);
+    } catch {
+      setCustomerOrders([]);
+    } finally {
+      setLoadingOrders(false);
+    }
   };
 
   const handleActivate = async (customer: Customer) => {
     if (isProcessing) return;
     setIsProcessing(true);
     try {
-      const success = await updateCustomerStatus(customer.id, 'active', userEmail);
-      if (success) {
+      const res = await fetch(`/api/admin/customers/${encodeURIComponent(customer.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ status: 'active' }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
         await loadData();
         if (selectedCustomer?.id === customer.id) {
           setSelectedCustomer({ ...customer, status: 'active' });
@@ -76,7 +98,7 @@ export default function AdminCustomersPage() {
         setStatusMessage(`Account for ${customer.firstName} ${customer.lastName} is now ACTIVE.`);
         setTimeout(() => setStatusMessage(''), 3500);
       } else {
-        setErrorMessage('Failed to activate customer account.');
+        setErrorMessage(data?.error || 'Failed to activate customer account.');
         setTimeout(() => setErrorMessage(''), 4000);
       }
     } catch (err: any) {
@@ -95,8 +117,14 @@ export default function AdminCustomersPage() {
     setIsProcessing(true);
     try {
       const newStatus = action === 'suspend' ? 'suspended' : 'deactivated';
-      const success = await updateCustomerStatus(customer.id, newStatus, userEmail);
-      if (success) {
+      const res = await fetch(`/api/admin/customers/${encodeURIComponent(customer.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ status: newStatus }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
         await loadData();
         if (selectedCustomer?.id === customer.id) {
           setSelectedCustomer({ ...customer, status: newStatus });

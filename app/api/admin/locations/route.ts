@@ -1,7 +1,7 @@
 import { assertSameOrigin, createCsrfForbiddenResponse } from '@/lib/security/csrf';
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import { getAdminSessionAsync } from '@/lib/db/adminAuth';
+import { getAdminSessionAsync, hasAdminPermission, forbiddenResponse } from '@/lib/db/adminAuth';
 import { ShopLocation } from '@/types/admin';
 import { isValidGoogleMapsUrl } from '@/lib/db/locations';
 import { readPersistentLocations, writePersistentLocations } from '@/lib/db/locationStorage';
@@ -16,6 +16,9 @@ export async function GET(request: NextRequest) {
       { success: false, error: 'Unauthorized: Admin session required.' },
       { status: 401 }
     );
+  }
+  if (!hasAdminPermission(session, ['settings.view', 'settings.edit'])) {
+    return forbiddenResponse('Forbidden: Insufficient permissions to view locations.');
   }
 
   const locations = readPersistentLocations().sort(
@@ -43,6 +46,9 @@ export async function POST(request: NextRequest) {
         { success: false, error: 'Unauthorized: Admin session required.' },
         { status: 401 }
       );
+    }
+    if (!hasAdminPermission(session, ['settings.edit'])) {
+      return forbiddenResponse('Forbidden: Insufficient permissions to update locations.');
     }
 
     const body = await request.json().catch(() => ({}));

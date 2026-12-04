@@ -232,6 +232,8 @@ export const seedStoreSettings: StoreSettings = {
   deliveryMessage: 'Free Delivery Across Pakistan on Orders Above Rs. 5,000',
   estimatedDeliveryText: '2–4 Business Days Nationwide',
   pakistanOnly: true,
+  allowZeroStockOnlineOrders: true,
+  requireAdmin2fa: false,
   taxPercentage: 0,
   socialLinks: {
     facebook: '',

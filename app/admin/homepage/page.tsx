@@ -36,7 +36,7 @@ import {
   updateAllHomepageSettings,
 } from '@/lib/db/homepage';
 import { getDeals, toggleDealStatus, syncDealsFromApi } from '@/lib/db/deals';
-import { getProducts } from '@/lib/db/products';
+import { searchAdminProductsPaginated } from '@/lib/admin/productPickerApi';
 import { getCategories } from '@/lib/db/categories';
 import { uploadMediaFile } from '@/lib/db/media';
 import {
@@ -66,6 +66,8 @@ export default function HomepageControlPage() {
   const [isSaved, setIsSaved] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isUploading, setIsUploading] = useState(false);
+  const [activeProductCount, setActiveProductCount] = useState<number>(0);
+  const [sampleProducts, setSampleProducts] = useState<Product[]>([]);
 
   const loadDeals = () => {
     setDeals(getDeals());
@@ -85,6 +87,12 @@ export default function HomepageControlPage() {
     syncDealsFromApi().then((fresh) => {
       if (fresh) setDeals(fresh);
     }).catch(() => {});
+    searchAdminProductsPaginated({ status: 'active', page: 1, limit: 20 })
+      .then((res) => {
+        setActiveProductCount(res.total);
+        setSampleProducts(res.products as unknown as Product[]);
+      })
+      .catch(() => {});
 
     const handleUpdate = () => {
       loadDeals();
@@ -100,8 +108,6 @@ export default function HomepageControlPage() {
     window.addEventListener('alhamd:data-updated', handleUpdate);
     return () => window.removeEventListener('alhamd:data-updated', handleUpdate);
   }, []);
-
-  const allProducts = getProducts();
 
   // Move section Up
   const moveSection = (index: number, direction: 'up' | 'down') => {
@@ -156,7 +162,7 @@ export default function HomepageControlPage() {
     const nextPos = allPositions.find((p) => !usedPositions.has(p)) || 'bottom-right';
 
     const usedProductIds = new Set(floatingProducts.map((c) => c.productId));
-    const nextProduct = allProducts.find((p) => !usedProductIds.has(p.id)) || allProducts[0];
+    const nextProduct = sampleProducts.find((p) => !usedProductIds.has(p.id)) || sampleProducts[0];
 
     const newCard: FloatingProductConfig = {
       id: `fp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -598,10 +604,7 @@ export default function HomepageControlPage() {
             <div className="flex items-center gap-2 text-xs text-neutral-600">
               <Check className="w-4 h-4 text-emerald-600" />
               <span>
-                <strong>{allProducts.filter((p) => {
-                  const item = p as Product & { status?: string; isActive?: boolean };
-                  return item.status !== 'archived' && item.status !== 'inactive' && item.isActive !== false;
-                }).length}</strong> active products available in database. Showing up to <strong>{allProductsConfig.limit}</strong> items.
+                <strong>{activeProductCount}</strong> active products available in database. Showing up to <strong>{allProductsConfig.limit}</strong> items.
               </span>
             </div>
 

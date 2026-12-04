@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Mail,
   Phone,
@@ -70,6 +70,8 @@ export default function ContactPage() {
   const [submittedReference, setSubmittedReference] = useState<string | null>(null);
 
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [honeypotWebsite, setHoneypotWebsite] = useState('');
+  const formStartedAtRef = useRef<number>(Date.now());
   const activeSocialAccounts = getActiveSocialAccounts(settings);
 
   const loadData = () => {
@@ -156,6 +158,8 @@ export default function ContactPage() {
           orderNumber: orderNumber.trim() || undefined,
           subject: subject.trim(),
           message: message.trim(),
+          website: honeypotWebsite || undefined,
+          _formStartedAt: formStartedAtRef.current,
         }),
       });
 
@@ -253,6 +257,16 @@ export default function ContactPage() {
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+                <input
+                  type="text"
+                  name="website"
+                  value={honeypotWebsite}
+                  onChange={(e) => setHoneypotWebsite(e.target.value)}
+                  tabIndex={-1}
+                  autoComplete="off"
+                  aria-hidden="true"
+                  className="hidden"
+                />
                 {errorMessage && (
                   <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 flex items-center gap-2.5 animate-in fade-in duration-200">
                     <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />

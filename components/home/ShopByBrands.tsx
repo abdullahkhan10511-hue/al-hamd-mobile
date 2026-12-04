@@ -39,7 +39,7 @@ const BrandCard = React.memo(function BrandCard({
 
   const cardLink = (
     <Link
-      href={`/brand/${brand.slug}`}
+      href={`/brand/${encodeURIComponent(brand.slug)}`}
       tabIndex={tabIndex}
       aria-hidden={isAriaHidden ? 'true' : undefined}
       className={`group relative w-full rounded-2xl overflow-hidden bg-white border border-neutral-200/90 hover:border-neutral-900 shadow-xs block text-neutral-900 ${

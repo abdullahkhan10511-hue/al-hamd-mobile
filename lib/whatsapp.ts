@@ -27,10 +27,12 @@ export function getStoreWhatsAppNumber(): string {
 /**
  * Builds a direct wa.me link for a product inquiry with prefilled name and link.
  */
-export function buildProductInquiryWhatsAppUrl(product: { name: string; slug: string }): string {
+export function buildProductInquiryWhatsAppUrl(product: { id?: string; name: string; slug: string }): string {
   const number = getStoreWhatsAppNumber();
   const domain = typeof window !== 'undefined' ? window.location.origin : 'https://alhamdshop.com';
-  const productUrl = `${domain}/product/${product.slug}`;
+  const productUrl = product.slug?.trim()
+    ? `${domain}/product/${encodeURIComponent(product.slug.trim())}`
+    : `${domain}/p/${encodeURIComponent(product.id || '')}`;
   const text = `Assalam o Alaikum! I would like to inquire about the price and availability of "${product.name}".\nProduct link: ${productUrl}`;
   return `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
 }

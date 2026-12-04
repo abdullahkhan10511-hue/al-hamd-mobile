@@ -12,7 +12,7 @@ import {
   togglePromoCodeStatus,
   deletePromoCode,
 } from '@/lib/db/promotions';
-import { getProducts } from '@/lib/db/products';
+import { searchAdminProductsPaginated } from '@/lib/admin/productPickerApi';
 import { getCategories, deduplicateCategoriesById } from '@/lib/db/categories';
 import { useAdminAuth } from '@/context/AdminAuthContext';
 import { subscribeToKey } from '@/lib/db/storage';
@@ -46,6 +46,11 @@ export default function PromoCodesAdminPage() {
   const [promos, setPromos] = useState<PromoCode[]>([]);
   const [usages, setUsages] = useState<PromoCodeUsage[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [productSearch, setProductSearch] = useState('');
+  const [productPage, setProductPage] = useState(1);
+  const [productTotal, setProductTotal] = useState(0);
+  const [productTotalPages, setProductTotalPages] = useState(1);
+  const [isLoadingProducts, setIsLoadingProducts] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
 
   // Search & Filters
@@ -102,9 +107,36 @@ export default function PromoCodesAdminPage() {
   const loadData = useCallback(() => {
     setPromos(getPromoCodes());
     setUsages(getPromoCodeUsages());
-    setProducts(getProducts());
     setCategories(deduplicateCategoriesById(getCategories()));
   }, []);
+
+  useEffect(() => {
+    if (!isFormModalOpen || formApplicableType !== 'products') return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setIsLoadingProducts(true);
+      try {
+        const res = await searchAdminProductsPaginated({
+          search: productSearch,
+          page: productPage,
+          limit: 30,
+        });
+        if (!cancelled) {
+          setProducts(res.products as unknown as Product[]);
+          setProductTotal(res.total);
+          setProductTotalPages(res.totalPages);
+        }
+      } catch {
+        // ignore transient errors
+      } finally {
+        if (!cancelled) setIsLoadingProducts(false);
+      }
+    }, 200);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isFormModalOpen, formApplicableType, productSearch, productPage]);
 
   useEffect(() => {
     loadData();
@@ -981,12 +1013,35 @@ export default function PromoCodesAdminPage() {
                 )}
 
                 {formApplicableType === 'products' && (
-                  <div className="pt-2">
-                    <span className="text-[11px] text-neutral-500 block mb-1">
-                      Choose specific products eligible for this discount:
-                    </span>
-                    <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto p-2 bg-white rounded-xl border border-neutral-200">
-                      {products.slice(0, 40).map((p) => {
+                  <div className="pt-2 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-neutral-500">
+                        Choose specific products eligible for this discount ({productTotal} total):
+                      </span>
+                      <span className="text-[11px] font-semibold text-neutral-700">
+                        {formApplicableProducts.length} selected
+                      </span>
+                    </div>
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={productSearch}
+                        onChange={(e) => {
+                          setProductSearch(e.target.value);
+                          setProductPage(1);
+                        }}
+                        placeholder="Search products by name, SKU, brand..."
+                        className="w-full pl-8 pr-3 py-1.5 bg-white border border-neutral-200 rounded-xl text-xs focus:outline-none"
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto p-2 bg-white rounded-xl border border-neutral-200">
+                      {isLoadingProducts ? (
+                        <span className="text-[11px] text-neutral-400 p-1">Searching products...</span>
+                      ) : products.length === 0 ? (
+                        <span className="text-[11px] text-neutral-400 p-1">No matching products found.</span>
+                      ) : (
+                        products.map((p) => {
                         const checked = formApplicableProducts.includes(p.id);
                         return (
                           <button
@@ -1006,8 +1061,34 @@ export default function PromoCodesAdminPage() {
                             {p.name}
                           </button>
                         );
-                      })}
+                      })
+                      )}
                     </div>
+                    {productTotalPages > 1 && (
+                      <div className="flex items-center justify-between text-[11px] text-neutral-600">
+                        <span>
+                          Page {productPage} of {productTotalPages}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={productPage <= 1}
+                            onClick={() => setProductPage((p) => Math.max(1, p - 1))}
+                            className="px-2 py-0.5 rounded border border-neutral-200 bg-white disabled:opacity-40 cursor-pointer"
+                          >
+                            Prev
+                          </button>
+                          <button
+                            type="button"
+                            disabled={productPage >= productTotalPages}
+                            onClick={() => setProductPage((p) => Math.min(productTotalPages, p + 1))}
+                            className="px-2 py-0.5 rounded border border-neutral-200 bg-white disabled:opacity-40 cursor-pointer"
+                          >
+                            Next
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

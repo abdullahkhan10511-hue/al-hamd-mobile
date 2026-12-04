@@ -2,8 +2,29 @@ import 'server-only';
 import mysql, { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 
 let pool: Pool | null = null;
+let poolPromise: Promise<Pool> | null = null;
+let warnedSqliteInProd = false;
+
+function shouldUseSqliteTestDb(): boolean {
+  if (!process.env.LOCAL_SQLITE_TEST_DB) {
+    return false;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    if (!warnedSqliteInProd) {
+      warnedSqliteInProd = true;
+      console.warn(
+        '[db] LOCAL_SQLITE_TEST_DB is set while NODE_ENV=production; ignoring it and using MariaDB.'
+      );
+    }
+    return false;
+  }
+  return true;
+}
 
 export function isDbConfigured(): boolean {
+  if (shouldUseSqliteTestDb()) {
+    return true;
+  }
   if (process.env.DATABASE_URL && process.env.DATABASE_URL.startsWith('mysql')) {
     return true;
   }
@@ -39,6 +60,61 @@ export function getDbConfig() {
   };
 }
 
+function createMariaDbPool(): Pool {
+  const config = getDbConfig();
+  return mysql.createPool({
+    host: config.host,
+    port: config.port,
+    user: config.user,
+    password: config.password,
+    database: config.database,
+    waitForConnections: true,
+    connectionLimit: Number(process.env.DB_CONNECTION_LIMIT) || 10,
+    maxIdle: Number(process.env.DB_CONNECTION_LIMIT) || 10,
+    idleTimeout: 60000,
+    queueLimit: 50,
+    connectTimeout: 10000,
+    enableKeepAlive: true,
+    keepAliveInitialDelay: 10000,
+    dateStrings: true,
+    supportBigNumbers: true,
+    charset: 'utf8mb4',
+  });
+}
+
+async function getPoolAsync(): Promise<Pool> {
+  if (!isDbConfigured()) {
+    throw new Error(
+      'MySQL database is not configured. Please define DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, and DB_NAME in your environment variables (.env).'
+    );
+  }
+
+  if (pool) {
+    return pool;
+  }
+
+  if (shouldUseSqliteTestDb()) {
+    if (!poolPromise) {
+      poolPromise = (async () => {
+        const pathMod = await import('node:path');
+        const urlMod = await import('node:url');
+        const sqliteFile = ['sqlite', 'TestPool.ts'].join('');
+        const targetPath = pathMod.resolve(process.cwd(), 'lib', 'db', sqliteFile);
+        const mod = await import(/* webpackIgnore: true */ urlMod.pathToFileURL(targetPath).href);
+        const created = await mod.createSqliteTestPool(
+          pathMod.resolve(process.cwd(), process.env.LOCAL_SQLITE_TEST_DB!)
+        );
+        pool = created.pool;
+        return pool!;
+      })();
+    }
+    return poolPromise;
+  }
+
+  pool = createMariaDbPool();
+  return pool;
+}
+
 export function getPool(): Pool {
   if (!isDbConfigured()) {
     throw new Error(
@@ -47,25 +123,10 @@ export function getPool(): Pool {
   }
 
   if (!pool) {
-    const config = getDbConfig();
-    pool = mysql.createPool({
-      host: config.host,
-      port: config.port,
-      user: config.user,
-      password: config.password,
-      database: config.database,
-      waitForConnections: true,
-      connectionLimit: Number(process.env.DB_CONNECTION_LIMIT) || 25,
-      maxIdle: Number(process.env.DB_CONNECTION_LIMIT) || 25,
-      idleTimeout: 60000,
-      queueLimit: 0,
-      connectTimeout: 10000,
-      enableKeepAlive: true,
-      keepAliveInitialDelay: 10000,
-      dateStrings: true,
-      supportBigNumbers: true,
-      charset: 'utf8mb4',
-    });
+    if (shouldUseSqliteTestDb()) {
+      throw new Error('SQLite test pool must be initialized asynchronously via query/execute/withTransaction.');
+    }
+    pool = createMariaDbPool();
   }
 
   return pool;
@@ -75,7 +136,7 @@ export function getPool(): Pool {
  * Execute a parameterized SELECT query against MySQL.
  */
 export async function query<T = RowDataPacket[]>(sql: string, params: any[] = []): Promise<T> {
-  const p = getPool();
+  const p = await getPoolAsync();
   const [rows] = await p.query(sql, params);
   return rows as unknown as T;
 }
@@ -84,7 +145,7 @@ export async function query<T = RowDataPacket[]>(sql: string, params: any[] = []
  * Execute an INSERT, UPDATE, or DELETE statement against MySQL.
  */
 export async function execute(sql: string, params: any[] = []): Promise<ResultSetHeader> {
-  const p = getPool();
+  const p = await getPoolAsync();
   const [result] = await p.execute(sql, params);
   return result as ResultSetHeader;
 }
@@ -96,7 +157,7 @@ export async function execute(sql: string, params: any[] = []): Promise<ResultSe
 export async function withTransaction<T>(
   callback: (connection: PoolConnection) => Promise<T>
 ): Promise<T> {
-  const p = getPool();
+  const p = await getPoolAsync();
   const connection = await p.getConnection();
   await connection.beginTransaction();
 
@@ -124,7 +185,7 @@ export async function testConnection(): Promise<{ connected: boolean; error?: st
   }
 
   try {
-    const p = getPool();
+    const p = await getPoolAsync();
     const connection = await p.getConnection();
     try {
       await connection.ping();
@@ -141,9 +202,6 @@ export async function testConnection(): Promise<{ connected: boolean; error?: st
 }
 
 /**
- * Gracefully close the connection pool (useful during test teardown or shutdown).
- */
-/**
  * Sets or overrides the connection pool (strictly for testing).
  * Forbidden in production unless ALLOW_TEST_POOL=1 is explicitly enabled.
  */
@@ -152,6 +210,7 @@ export function setPool(newPool: any): void {
     throw new Error('setPool() is forbidden in production unless ALLOW_TEST_POOL=1 is explicitly set.');
   }
   pool = newPool;
+  poolPromise = null;
 }
 
 export async function closePool(): Promise<void> {
@@ -159,4 +218,5 @@ export async function closePool(): Promise<void> {
     await pool.end();
     pool = null;
   }
+  poolPromise = null;
 }

@@ -25,6 +25,7 @@ import { getCategoryPlaceholder } from '@/lib/placeholders';
 import { slugifyCatalogValue } from '@/lib/catalog/matching';
 import { useCustomerAuth } from '@/context/CustomerAuthContext';
 import { getProductEffectivePrice } from '@/lib/wholesale';
+import { isProductAvailableForOnlineOrder } from '@/lib/catalog/availability';
 import { buildProductInquiryWhatsAppUrl } from '@/lib/whatsapp';
 import { Tilt3D } from '@/components/ui/motion/Tilt3D';
 
@@ -69,7 +70,14 @@ export const ProductCard = React.memo(function ProductCard({
   className = '',
   priority = false,
 }: ProductCardProps) {
-  const { addToCart } = useCart();
+  const { addToCart, allowZeroStockOnlineOrders } = useCart();
+  const isAvailableForOrder = isProductAvailableForOnlineOrder(product, {
+    allowZeroStock: allowZeroStockOnlineOrders,
+  });
+  const productHref =
+    product.slug && product.slug.trim()
+      ? `/product/${encodeURIComponent(product.slug.trim())}`
+      : `/p/${encodeURIComponent(product.id)}`;
   const { isInWishlist, toggleWishlist } = useWishlist();
   const { isWholesale, isSuperWholesale } = useCustomerAuth();
   const [justAdded, setJustAdded] = useState(false);
@@ -190,7 +198,7 @@ export const ProductCard = React.memo(function ProductCard({
 
           {/* Square 1/1 Product Image Area on light neutral #f5f5f5 */}
           <Link
-            href={`/product/${product.slug}`}
+            href={productHref}
             className="block relative aspect-square w-full rounded-xl overflow-hidden bg-[#f5f5f5] transition-transform duration-300 group-hover:[transform:translateZ(18px)]"
             onMouseEnter={() => imageCandidates[1] && setImageIndex(1)}
             onMouseLeave={() => setImageIndex(0)}
@@ -232,7 +240,7 @@ export const ProductCard = React.memo(function ProductCard({
           <div className="flex items-center justify-between gap-2 text-[11px] text-neutral-500 uppercase tracking-wider mb-1 min-w-0">
             {product.brand ? (
               <Link
-                href={`/brand/${brandSlug}`}
+                href={`/brand/${encodeURIComponent(brandSlug)}`}
                 onClick={(e) => e.stopPropagation()}
                 className="hover:text-neutral-900 transition-colors font-semibold truncate min-w-0 flex-1"
                 title={product.brand}
@@ -245,7 +253,7 @@ export const ProductCard = React.memo(function ProductCard({
             {product.category ? (
               product.categorySlug ? (
                 <Link
-                  href={`/category/${product.categorySlug}`}
+                  href={`/category/${encodeURIComponent(product.categorySlug)}`}
                   onClick={(e) => e.stopPropagation()}
                   className="hover:text-neutral-900 transition-colors truncate min-w-0 max-w-[52%] text-right shrink-0"
                   title={product.category}
@@ -261,7 +269,10 @@ export const ProductCard = React.memo(function ProductCard({
           </div>
 
           {/* Product Name: max 2 lines with fixed height for equal card alignment */}
-          <Link href={`/product/${product.slug}`} className="block min-w-0">
+          <Link
+            href={productHref}
+            className="block min-w-0"
+          >
             <h3 className="text-sm font-semibold text-neutral-900 line-clamp-2 leading-5 h-10 group-hover:text-neutral-600 transition-colors break-words">
               {product.name}
             </h3>
@@ -345,18 +356,26 @@ export const ProductCard = React.memo(function ProductCard({
               rel="noopener noreferrer"
               onClick={(e) => e.stopPropagation()}
               data-product-inquire="true"
-              className="w-full py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-[#25D366] hover:bg-[#20ba59] text-white transition-all duration-150 active:scale-[0.98] cursor-pointer shadow-xs"
+              className="w-full min-h-[40px] py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-[#25D366] hover:bg-[#20ba59] text-white transition-all duration-150 active:scale-[0.98] cursor-pointer shadow-xs"
               aria-label={`Contact us for price of ${product.name} on WhatsApp`}
             >
               <MessageCircle className="w-3.5 h-3.5 shrink-0" />
               <span>Contact us for price</span>
             </a>
+          ) : !isAvailableForOrder ? (
+            <button
+              type="button"
+              disabled
+              className="w-full min-h-[40px] py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-neutral-100 text-neutral-400 cursor-not-allowed"
+            >
+              <span>Out of Stock</span>
+            </button>
           ) : (
             <button
               type="button"
               onClick={handleQuickAdd}
               data-product-add="true"
-              className={`w-full py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all duration-150 active:scale-[0.98] cursor-pointer ${
+              className={`w-full min-h-[40px] py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all duration-150 active:scale-[0.98] cursor-pointer ${
                 justAdded
                   ? 'bg-emerald-600 text-white'
                   : 'bg-neutral-950 text-white hover:bg-neutral-800'

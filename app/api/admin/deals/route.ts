@@ -51,7 +51,15 @@ export async function POST(request: NextRequest) {
     if (!auth.ok) return auth.response;
     const session = auth.session;
 
-    const body = await request.json();
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ success: false, error: 'Invalid JSON request payload.' }, { status: 400 });
+    }
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ success: false, error: 'Invalid JSON request payload.' }, { status: 400 });
+    }
     if (!body || !body.name || !body.name.trim()) {
       return NextResponse.json(
         { success: false, error: 'Deal Name is required.' },

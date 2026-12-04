@@ -50,6 +50,10 @@ export function CustomerAuthProvider({ children }: { children: React.ReactNode }
   const restoreSession = useCallback(async () => {
     try {
       if (typeof window === 'undefined') return;
+      if (window.location.pathname.startsWith('/admin')) {
+        setCustomer(null);
+        return;
+      }
 
       const res = await fetch('/api/auth/customer/me', {
         credentials: 'same-origin',

@@ -1,6 +1,6 @@
 import React from 'react';
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import {
   getServerProductBySlug,
   getServerRelatedProducts,
@@ -8,6 +8,11 @@ import {
 import { ProductDetailClient } from '@/components/products/ProductDetailClient';
 import { DEFAULT_PRODUCT_IMAGE } from '@/lib/utils';
 import { sanitizeProductsForPublic } from '@/lib/productSanitizer';
+import { getAvailabilityDisplay } from '@/lib/catalog/availability';
+import { isDbConfigured } from '@/lib/db/mysql';
+import { getStoreSettingsFromDb } from '@/lib/db/repositories/settings';
+
+export const revalidate = 300;
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -19,7 +24,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   if (!product) {
     return {
-      title: 'Product Not Found | AL-HAMD SHOP',
+      title: 'Product Not Found',
       description: 'The requested product is not available in our catalog.',
       robots: {
         index: false,
@@ -29,8 +34,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
 
   const siteUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://alhamdshop.com';
-  const canonicalUrl = `${siteUrl.replace(/\/$/, '')}/product/${product.slug}`;
-  const title = `${product.name} | AL-HAMD SHOP`;
+  const encodedSlug = encodeURIComponent(product.slug);
+  const canonicalUrl = `${siteUrl.replace(/\/$/, '')}/product/${encodedSlug}`;
+  const title = product.name;
   const description =
     product.description ||
     product.tagline ||
@@ -80,15 +86,22 @@ export default async function ProductDetailPage({ params }: PageProps) {
     notFound();
   }
 
-  // Fetch related products for the same category on the server
-  const relatedProducts = await getServerRelatedProducts(
-    product.categorySlug,
-    product.id,
-    4
-  );
+  // 301/308 redirect to canonical slug if accessed via ID or unnormalized slug
+  const decodedRawSlug = decodeURIComponent(slug || '').trim().toLowerCase();
+  if (product.slug && product.slug.trim() && decodedRawSlug !== product.slug.trim().toLowerCase()) {
+    permanentRedirect(`/product/${encodeURIComponent(product.slug.trim())}`);
+  }
+
+  // Fetch related products and store settings on the server
+  const [relatedProducts, storeSettings] = await Promise.all([
+    getServerRelatedProducts(product.categorySlug, product.id, 4),
+    isDbConfigured() ? getStoreSettingsFromDb().catch(() => null) : Promise.resolve(null),
+  ]);
+  const allowZeroStock = storeSettings?.allowZeroStockOnlineOrders !== false;
+  const availability = getAvailabilityDisplay(product, { allowZeroStock });
 
   const siteUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://alhamdshop.com';
-  const productUrl = `${siteUrl.replace(/\/$/, '')}/product/${product.slug}`;
+  const productUrl = `${siteUrl.replace(/\/$/, '')}/product/${encodeURIComponent(product.slug)}`;
   const stockCount = product.shopStock ?? product.stock ?? 0;
 
   // Schema.org Product structured data for Googlebot
@@ -108,7 +121,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
       url: productUrl,
       priceCurrency: 'PKR',
       ...(Number(product.price) > 0 ? { price: Number(product.price) } : {}),
-      availability: 'https://schema.org/InStock',
+      availability: availability.schemaUrl,
       itemCondition: 'https://schema.org/NewCondition',
       seller: {
         '@type': 'Organization',
@@ -142,6 +155,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
       <ProductDetailClient
         initialProduct={safeProduct}
         initialRelatedProducts={safeRelatedProducts}
+        allowZeroStockOnlineOrders={allowZeroStock}
       />
     </>
   );

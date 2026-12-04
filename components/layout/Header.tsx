@@ -37,12 +37,14 @@ export function Header({
   initialAnnouncements,
   initialPages,
   initialLocation,
+  initialCategories,
 }: {
   initialSettings?: StoreSettings;
   initialNavigation?: NavigationItem[];
   initialAnnouncements?: AnnouncementItem[];
   initialPages?: CustomPage[];
   initialLocation?: ShopLocation | null;
+  initialCategories?: Category[];
 }) {
   const pathname = usePathname();
   const [isScrolled, setIsScrolled] = useState(false);
@@ -53,7 +55,9 @@ export function Header({
   const [navItems, setNavItems] = useState<NavigationItem[]>(
     Array.isArray(initialNavigation) ? initialNavigation : []
   );
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [categories, setCategories] = useState<Category[]>(() =>
+    Array.isArray(initialCategories) ? deduplicateCategoriesById(initialCategories) : []
+  );
   const [settings, setSettings] = useState<StoreSettings | null>(initialSettings || null);
   const [activeLocation, setActiveLocation] = useState<ShopLocation | null>(initialLocation || null);
   const [mobilePages, setMobilePages] = useState<CustomPage[]>(() => {
@@ -161,23 +165,31 @@ export function Header({
   useEffect(() => {
     if (!initialNavigation || initialNavigation.length === 0) {
       loadData();
-    } else {
-      setCategories(deduplicateCategoriesById(getActiveCategories()));
-      if (!initialLocation) setActiveLocation(getActiveShopLocation());
+      syncNavigationFromApi(true).then(() => {
+        loadData();
+      }).catch(() => {});
+    } else if (!initialLocation) {
+      setActiveLocation(getActiveShopLocation());
     }
 
-    syncNavigationFromApi(true).then(() => {
-      loadData();
-    }).catch(() => {});
-    syncCategoriesFromApi().then(() => {
+    if (!initialCategories || initialCategories.length === 0) {
       setCategories(deduplicateCategoriesById(getActiveCategories()));
-    }).catch(() => {});
-    syncStoreSettingsFromApi().then((fresh) => {
-      if (fresh) setSettings(fresh);
-    }).catch(() => {});
-    syncShopLocationsFromApi().then((fresh) => {
-      if (fresh) setActiveLocation(fresh.find((l) => l.isActive) || null);
-    }).catch(() => {});
+      syncCategoriesFromApi().then(() => {
+        setCategories(deduplicateCategoriesById(getActiveCategories()));
+      }).catch(() => {});
+    }
+
+    if (!initialSettings) {
+      syncStoreSettingsFromApi().then((fresh) => {
+        if (fresh) setSettings(fresh);
+      }).catch(() => {});
+    }
+
+    if (initialLocation === undefined) {
+      syncShopLocationsFromApi().then((fresh) => {
+        if (fresh) setActiveLocation(fresh.find((l) => l.isActive) || null);
+      }).catch(() => {});
+    }
 
     const handleUpdate = (e: Event) => {
       const key = (e as CustomEvent)?.detail?.key;
@@ -245,9 +257,8 @@ export function Header({
         initialAnnouncements={initialAnnouncements}
       />
       <header
-        className={`w-full max-w-full py-3.5 ${
-          isHomePage ? 'fixed top-0 left-0 w-full max-w-full z-40' : 'sticky top-0 z-40'
-        }`}
+        className={`w-full max-w-full py-3.5 ${isHomePage ? 'fixed top-0 left-0 w-full max-w-full z-40' : 'sticky top-0 z-40'
+          }`}
       >
         {/* Solid / Frosted Background fade on scroll (opacity only) */}
         <div
@@ -276,11 +287,10 @@ export function Header({
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                className={`lg:hidden p-2 -ml-2 rounded-full transition-colors cursor-pointer ${
-                  isTransparent
+                className={`lg:hidden p-2 -ml-2 rounded-full transition-colors cursor-pointer ${isTransparent
                     ? 'text-white hover:text-white hover:bg-white/15'
                     : 'text-neutral-700 hover:text-neutral-900 hover:bg-neutral-100'
-                }`}
+                  }`}
                 aria-label="Open mobile menu"
               >
                 <Menu className="w-5 h-5" />
@@ -307,11 +317,10 @@ export function Header({
                 {storeName ? (
                   <span className="flex items-center shrink-0">
                     <span
-                      className={`font-bold text-base sm:text-lg md:text-xl tracking-tight uppercase truncate max-w-[140px] xs:max-w-[180px] sm:max-w-[260px] md:max-w-none transition-colors ${
-                        isTransparent
+                      className={`font-bold text-base sm:text-lg md:text-xl tracking-tight uppercase truncate max-w-[140px] xs:max-w-[180px] sm:max-w-[260px] md:max-w-none transition-colors ${isTransparent
                           ? 'text-white drop-shadow-sm group-hover:text-white/80'
                           : 'text-neutral-950 group-hover:opacity-80'
-                      }`}
+                        }`}
                     >
                       {storeName}
                     </span>
@@ -328,23 +337,21 @@ export function Header({
                   <Link
                     key={link.id || link.label}
                     href={link.href}
-                    className={`relative px-3 py-1.5 text-xs xl:text-sm font-medium transition-colors ${
-                      isTransparent
+                    className={`relative px-3 py-1.5 text-xs xl:text-sm font-medium transition-colors ${isTransparent
                         ? isActive
                           ? 'text-white font-bold'
                           : 'text-white/85 hover:text-white drop-shadow-xs'
                         : isActive
-                        ? 'text-neutral-950 font-semibold'
-                        : 'text-neutral-600 hover:text-neutral-950'
-                    }`}
+                          ? 'text-neutral-950 font-semibold'
+                          : 'text-neutral-600 hover:text-neutral-950'
+                      }`}
                   >
                     <span>{link.label}</span>
                     {isActive && (
                       <motion.div
                         layoutId="activeNavIndicator"
-                        className={`absolute bottom-0 left-3 right-3 h-[2px] rounded-full ${
-                          isTransparent ? 'bg-white shadow-sm' : 'bg-neutral-950'
-                        }`}
+                        className={`absolute bottom-0 left-3 right-3 h-[2px] rounded-full ${isTransparent ? 'bg-white shadow-sm' : 'bg-neutral-950'
+                          }`}
                         transition={{ type: 'spring', stiffness: 380, damping: 30 }}
                       />
                     )}
@@ -359,11 +366,10 @@ export function Header({
               <button
                 type="button"
                 onClick={openSearch}
-                className={`p-2 rounded-full transition-colors cursor-pointer ${
-                  isTransparent
+                className={`min-w-10 min-h-10 inline-flex items-center justify-center p-2 rounded-full transition-colors cursor-pointer ${isTransparent
                     ? 'text-white hover:text-white hover:bg-white/15'
                     : 'text-neutral-700 hover:text-neutral-950 hover:bg-neutral-100'
-                }`}
+                  }`}
                 aria-label="Search products"
               >
                 <Search className="w-5 h-5" />
@@ -372,11 +378,10 @@ export function Header({
               {/* Wishlist */}
               <Link
                 href="/wishlist"
-                className={`relative p-2 rounded-full transition-colors hidden sm:inline-flex cursor-pointer ${
-                  isTransparent
+                className={`relative p-2 rounded-full transition-colors hidden sm:inline-flex cursor-pointer ${isTransparent
                     ? 'text-white hover:text-white hover:bg-white/15'
                     : 'text-neutral-700 hover:text-neutral-950 hover:bg-neutral-100'
-                }`}
+                  }`}
                 aria-label="View wishlist"
               >
                 <Heart className="w-5 h-5" />
@@ -399,17 +404,15 @@ export function Header({
                       type="button"
                       id="header-customer-profile-btn"
                       onClick={() => setAccountDropdownOpen(!accountDropdownOpen)}
-                      className={`p-1.5 pl-2.5 pr-3 rounded-full transition-colors flex items-center gap-2 cursor-pointer border ${
-                        isTransparent
+                      className={`p-1.5 pl-2.5 pr-3 rounded-full transition-colors flex items-center gap-2 cursor-pointer border ${isTransparent
                           ? 'text-white hover:bg-white/15 border-white/40'
                           : 'text-neutral-800 hover:text-neutral-950 hover:bg-neutral-100 border-neutral-200/80'
-                      }`}
+                        }`}
                       aria-label="Customer account menu"
                     >
                       <div
-                        className={`w-6 h-6 rounded-full text-[10px] font-bold flex items-center justify-center uppercase ${
-                          isTransparent ? 'bg-white text-neutral-950' : 'bg-neutral-900 text-white'
-                        }`}
+                        className={`w-6 h-6 rounded-full text-[10px] font-bold flex items-center justify-center uppercase ${isTransparent ? 'bg-white text-neutral-950' : 'bg-neutral-900 text-white'
+                          }`}
                       >
                         {customer.firstName?.[0] || 'C'}
                       </div>
@@ -513,11 +516,10 @@ export function Header({
                   <Link
                     href="/login"
                     id="header-customer-login-link"
-                    className={`p-2 rounded-full transition-colors inline-flex cursor-pointer ${
-                      isTransparent
+                    className={`p-2 rounded-full transition-colors inline-flex cursor-pointer ${isTransparent
                         ? 'text-white hover:text-white hover:bg-white/15'
                         : 'text-neutral-700 hover:text-neutral-950 hover:bg-neutral-100'
-                    }`}
+                      }`}
                     title="Customer Sign In"
                     aria-label="Account profile"
                   >
@@ -532,11 +534,10 @@ export function Header({
                   href={activeLocation.googleMapsUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={`p-2 rounded-full transition-colors hidden sm:inline-flex cursor-pointer ${
-                    isTransparent
+                  className={`p-2 rounded-full transition-colors hidden sm:inline-flex cursor-pointer ${isTransparent
                       ? 'text-white hover:text-amber-300 hover:bg-white/15'
                       : 'text-neutral-700 hover:text-amber-600 hover:bg-neutral-100'
-                  }`}
+                    }`}
                   title={`Visit Our Store: ${activeLocation.shopName}`}
                   aria-label="View Shop Location"
                 >
@@ -548,11 +549,10 @@ export function Header({
               <button
                 type="button"
                 onClick={() => setIsCartOpen(true)}
-                className={`relative p-2 rounded-full transition-colors flex items-center cursor-pointer ${
-                  isTransparent
+                className={`relative p-2 rounded-full transition-colors flex items-center cursor-pointer ${isTransparent
                     ? 'text-white hover:bg-white/15'
                     : 'text-neutral-950 hover:bg-neutral-100'
-                }`}
+                  }`}
                 aria-label="Open cart"
               >
                 <ShoppingBag className="w-5 h-5" />
@@ -561,9 +561,8 @@ export function Header({
                     key={totalItems}
                     initial={{ scale: 0.5, opacity: 0 }}
                     animate={{ scale: 1, opacity: 1 }}
-                    className={`absolute top-1 right-1 w-4 h-4 text-[10px] font-bold rounded-full flex items-center justify-center leading-none shadow-xs ${
-                      isTransparent ? 'bg-white text-neutral-950' : 'bg-neutral-950 text-white'
-                    }`}
+                    className={`absolute top-1 right-1 w-4 h-4 text-[10px] font-bold rounded-full flex items-center justify-center leading-none shadow-xs ${isTransparent ? 'bg-white text-neutral-950' : 'bg-neutral-950 text-white'
+                      }`}
                   >
                     {totalItems}
                   </motion.span>
@@ -674,7 +673,7 @@ export function Header({
                     {categories.slice(0, 10).map((cat) => (
                       <Link
                         key={cat.id}
-                        href={`/category/${cat.slug}`}
+                        href={`/category/${encodeURIComponent(cat.slug)}`}
                         onClick={() => setMobileMenuOpen(false)}
                         className="flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-neutral-600 hover:text-neutral-950 hover:bg-neutral-50"
                       >
@@ -820,14 +819,14 @@ export function Header({
                         p === 'instagram'
                           ? 'IG'
                           : p === 'facebook'
-                          ? 'FB'
-                          : p === 'tiktok'
-                          ? 'TK'
-                          : p === 'youtube'
-                          ? 'YT'
-                          : p === 'whatsapp'
-                          ? 'WA'
-                          : account.name.slice(0, 2).toUpperCase();
+                            ? 'FB'
+                            : p === 'tiktok'
+                              ? 'TK'
+                              : p === 'youtube'
+                                ? 'YT'
+                                : p === 'whatsapp'
+                                  ? 'WA'
+                                  : account.name.slice(0, 2).toUpperCase();
 
                       return (
                         <a

@@ -23,6 +23,7 @@ const CUSTOMER_COOKIE_NAME = 'alhamd_customer_session';
 const ADMIN_COOKIE_NAME = 'alhamd_admin_session';
 
 import { checkRateLimit, getClientIp, createRateLimitResponse, resetRateLimit } from '@/lib/rateLimit';
+import { getRateLimitConfig } from '@/lib/security/rateLimitConfig';
 import { verifyUserPasswordUnified, runDummyPasswordComputation } from '@/lib/security/password';
 import { logActivity } from '@/lib/db/repositories/activity';
 
@@ -125,7 +126,7 @@ export async function POST(request: NextRequest) {
     const ip = getClientIp(request);
 
     // S7 Rate Limiting: 20 per 15 mins per IP, 5 per 15 mins per identifier
-    const ipRate = await checkRateLimit(`customer_login_ip_${ip}`, 20, 15 * 60 * 1000);
+    const ipRate = await checkRateLimit(`customer_login_ip_${ip}`, getRateLimitConfig().customerLoginPer15Min, 15 * 60 * 1000);
     if (!ipRate.allowed) {
       await logActivity({
         adminEmail: 'anonymous',

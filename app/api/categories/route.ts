@@ -5,6 +5,7 @@ import { getAllCategoriesFromDb, insertCategoryToDb } from '@/lib/db/repositorie
 import { getAdminSessionAsync, hasAdminPermission } from '@/lib/db/adminAuth';
 import { allowDevMockFallback } from '@/lib/env';
 import { deduplicateCategoriesById } from '@/lib/utils';
+import { countActiveProductsForCategory } from '@/lib/catalog/matching';
 import { getPublicCacheHeaders } from '@/lib/cacheControl';
 import { serverCache } from '@/lib/cache/memoryCache';
 
@@ -16,6 +17,7 @@ export async function GET(request: NextRequest) {
     const isBestSeller = request.nextUrl.searchParams.get('isBestSeller') === 'true';
     const isNewArrival = request.nextUrl.searchParams.get('isNewArrival') === 'true';
     const isSale = request.nextUrl.searchParams.get('isSale') === 'true';
+    const includeEmpty = request.nextUrl.searchParams.get('includeEmpty') === 'true';
     const collectionFilter = (isBestSeller || isNewArrival || isSale)
       ? { isBestSeller, isNewArrival, isSale }
       : undefined;
@@ -34,26 +36,16 @@ export async function GET(request: NextRequest) {
     } else if (process.env.NODE_ENV !== 'production' && allowDevMockFallback()) {
       const { getDevCategories, getDevProducts } = await import('@/lib/db/serverDevStorage');
       const devCats = getDevCategories();
-      if (collectionFilter) {
-        const devProds = getDevProducts().filter((p) => {
-          if (isBestSeller && !p.isBestSeller) return false;
-          if (isNewArrival && !(p.isNewArrival || (p as any).is_new_arrival)) return false;
-          if (isSale && !(p as any).isSale) return false;
-          return true;
-        });
-        list = devCats
-          .map((c) => {
-            const count = devProds.filter(
-              (p) =>
-                p.categorySlug === c.slug ||
-                p.category?.toLowerCase() === c.name.toLowerCase()
-            ).length;
-            return { ...c, productCount: count };
-          })
-          .filter((c) => (c.productCount || 0) > 0);
-      } else {
-        list = devCats;
-      }
+      const devProds = getDevProducts().filter((p) => {
+        if (isBestSeller && !p.isBestSeller) return false;
+        if (isNewArrival && !(p.isNewArrival || (p as any).is_new_arrival)) return false;
+        if (isSale && !(p as any).isSale) return false;
+        return true;
+      });
+      list = devCats.map((c) => ({
+        ...c,
+        productCount: countActiveProductsForCategory(c, devProds),
+      }));
     } else {
       return NextResponse.json(
         { success: false, error: 'Database is not configured in production.' },
@@ -61,7 +53,10 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const uniqueCategories = deduplicateCategoriesById(list);
+    let uniqueCategories = deduplicateCategoriesById(list);
+    if (!includeEmpty) {
+      uniqueCategories = uniqueCategories.filter((c) => (c.productCount || 0) > 0);
+    }
 
     return NextResponse.json(
       { success: true, count: uniqueCategories.length, categories: uniqueCategories },

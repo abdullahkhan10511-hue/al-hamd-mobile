@@ -210,19 +210,33 @@ export default function ShopCounterPosPage() {
     });
   }, [showToast]);
 
-  // Load fresh data from authoritative store and validate cart
-  const loadData = useCallback(() => {
-    const freshProducts = getProducts();
-    setProducts(freshProducts);
-    validateAndCleanCart(freshProducts);
-    setOrders(getOrders());
-    syncOrdersFromApi(admin?.email).then((synced) => {
-      if (synced && synced.length > 0) {
-        setOrders(synced);
+  // Load fresh data from authoritative MariaDB APIs and validate cart
+  const loadData = useCallback(async () => {
+    try {
+      const [prodRes, ordRes, custRes] = await Promise.all([
+        fetch('/api/admin/products?paginated=true&export=true', { credentials: 'include', cache: 'no-store' }),
+        fetch('/api/orders?orderSource=POS', { credentials: 'include', cache: 'no-store' }),
+        fetch('/api/admin/customers', { credentials: 'include', cache: 'no-store' }),
+      ]);
+      const [prodData, ordData, custData] = await Promise.all([
+        prodRes.json().catch(() => null),
+        ordRes.json().catch(() => null),
+        custRes.json().catch(() => null),
+      ]);
+      if (prodRes.ok && prodData?.success && Array.isArray(prodData.products)) {
+        setProducts(prodData.products);
+        validateAndCleanCart(prodData.products);
       }
-    }).catch(() => {});
-    getCustomers().then((c) => setCustomers(c)).catch(() => {});
-  }, [validateAndCleanCart, admin?.email]);
+      if (ordRes.ok && ordData?.success && Array.isArray(ordData.orders)) {
+        setOrders(ordData.orders);
+      }
+      if (custRes.ok && custData?.success && Array.isArray(custData.customers)) {
+        setCustomers(custData.customers);
+      }
+    } catch {
+      // Keep existing state on transient error
+    }
+  }, [validateAndCleanCart]);
 
   // Hydrate cart from storage once mounted and validate against live catalog
   useEffect(() => {

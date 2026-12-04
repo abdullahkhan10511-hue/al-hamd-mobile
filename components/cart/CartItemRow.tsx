@@ -39,7 +39,7 @@ export function CartItemRow({ item, onItemClick }: CartItemRowProps) {
   const lineTotal = unitPrice * quantity;
   const isWholesaleActive = !isDeal && (isWholesale || isSuperWholesale) && product.wholesalePrice && Number(product.wholesalePrice) > 0;
   const validImage = selectedImage || getValidImageSrc(product?.images);
-  const itemHref = isDeal ? `/deals/${item.dealId || product.slug.replace(/^deal-/, '')}` : `/product/${product.slug}`;
+  const itemHref = isDeal ? `/deals/${encodeURIComponent(item.dealId || product.slug.replace(/^deal-/, ''))}` : (product.slug?.trim() ? `/product/${encodeURIComponent(product.slug.trim())}` : `/p/${encodeURIComponent(product.id)}`);
   const itemName = isDeal ? (item.dealName || product.name) : product.name;
 
   return (

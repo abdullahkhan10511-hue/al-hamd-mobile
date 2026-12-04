@@ -20,6 +20,7 @@ import {
 interface CategoryPageClientProps {
   category: Category;
   initialProducts: Product[];
+  initialTotal?: number;
   allBrands: Brand[];
   allCategories: Category[];
 }
@@ -27,6 +28,7 @@ interface CategoryPageClientProps {
 export function CategoryPageClient({
   category,
   initialProducts,
+  initialTotal,
   allBrands,
   allCategories,
 }: CategoryPageClientProps) {
@@ -35,6 +37,7 @@ export function CategoryPageClient({
       <CategoryPageContent
         category={category}
         initialProducts={initialProducts}
+        initialTotal={initialTotal}
         allBrands={allBrands}
         allCategories={allCategories}
       />
@@ -45,6 +48,7 @@ export function CategoryPageClient({
 function CategoryPageContent({
   category,
   initialProducts,
+  initialTotal,
   allBrands,
   allCategories: _allCategories,
 }: CategoryPageClientProps) {
@@ -72,8 +76,9 @@ function CategoryPageContent({
   const [inStockOnly, setInStockOnly] = useState<boolean>(() => savedState?.inStockOnly ?? false);
   const [visibleCount, setVisibleCount] = useState<number>(() => savedState?.visibleCount || 16);
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const [totalCount, setTotalCount] = useState<number>(() => category.productCount || initialProducts.length);
-  const [hasMore, setHasMore] = useState<boolean>(initialProducts.length >= 16);
+  const resolvedInitialTotal = initialTotal ?? category.productCount ?? initialProducts.length;
+  const [totalCount, setTotalCount] = useState<number>(resolvedInitialTotal);
+  const [hasMore, setHasMore] = useState<boolean>(initialProducts.length < resolvedInitialTotal);
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -315,7 +320,7 @@ function CategoryPageContent({
           ]}
           title={category.name}
           subtitle={category.description || undefined}
-          count={`${filteredProducts.length} products`}
+          count={`${totalCount} products`}
         />
 
         {/* Brand Filter Inside Category */}
@@ -485,7 +490,7 @@ function CategoryPageContent({
               ))}
             </div>
 
-            {hasMore && (
+            {hasMore && filteredProducts.length < totalCount && (
               <div className="text-center mt-12 flex flex-col items-center gap-2">
                 <button
                   type="button"
