@@ -35,8 +35,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Sale cannot contain more than 200 items.' }, { status: 400 });
     }
 
-    // Check discount permission if a manual discount is specified
-    if (discountValue && Number(discountValue) > 0) {
+    // Check discount permission if a manual discount is specified — order-level OR per-line
+    const hasLineDiscount = items.some((it: any) => Number(it?.itemDiscount) > 0);
+    if ((discountValue && Number(discountValue) > 0) || hasLineDiscount) {
       if (!hasAdminPermission(session, ['pos.apply_discount'])) {
         return NextResponse.json({
           success: false,

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isDbConfigured } from '@/lib/db/mysql';
-import { getAllOrdersFromDb, createOrderInDb } from '@/lib/db/repositories/orders';
+import { getAllOrdersFromDb, createOrderInDb, getOrderByIdFromDb } from '@/lib/db/repositories/orders';
+import { priceOnlineOrder, PricingError } from '@/lib/billing/orderPricing';
+import { normalizeIdempotencyKey, runOnce, findRecentDuplicateOrderId } from '@/lib/billing/orderIdempotency';
 import { getAdminSessionAsync, hasAdminPermission } from '@/lib/db/adminAuth';
 import { getCustomerSession } from '@/lib/db/customerSession';
 import { getServerCustomerById } from '@/lib/db/customers-server';
@@ -226,232 +228,86 @@ export async function POST(request: NextRequest) {
     body.paymentMethod = targetMethod.name;
     body.paymentMethodId = targetMethod.id;
 
-    const round2 = (n: number) => Math.round(n * 100) / 100;
-
-    // 3. Server-side authoritative price and total recomputation
-    // Never trust client-submitted line prices, line totals, subtotal, discount, or order total
-    let computedSubtotal = 0;
-    if (isDbConfigured()) {
-      const { query: dbQuery } = await import('@/lib/db/mysql');
-
-      for (const item of body.items) {
-        const qty = Math.max(1, Math.floor(Number(item.quantity) || 1));
-        let authoritativeUnitPrice = 0;
-
-        if (item.itemType === 'DEAL' || item.dealId) {
-          const dealId = item.dealId || item.productId;
-          const dealRows: any = await dbQuery(
-            'SELECT id, name, deal_price, is_active FROM deals WHERE id = ? OR slug = ? LIMIT 1',
-            [dealId, dealId]
-          );
-          if (!dealRows || dealRows.length === 0 || Number(dealRows[0].is_active) === 0) {
-            return NextResponse.json(
-              { success: false, error: `Deal "${item.productName || dealId}" is no longer available.` },
-              { status: 400 }
-            );
-          }
-          if (Number(dealRows[0].deal_price) > 0) {
-            authoritativeUnitPrice = round2(Number(dealRows[0].deal_price));
-            item.productName = dealRows[0].name;
-          }
-        } else if (item.productId) {
-          const prodRows: any = await dbQuery(
-            'SELECT id, name, sku, status, category_slug, price, sale_price, wholesale_price, super_wholesale_price FROM products WHERE id = ? LIMIT 1',
-            [item.productId]
-          );
-          if (!prodRows || prodRows.length === 0) {
-            return NextResponse.json(
-              { success: false, error: `Product "${item.productName || item.productId}" was not found.` },
-              { status: 400 }
-            );
-          }
-          const p = prodRows[0];
-          if (String(p.status || 'active').toLowerCase() !== 'active') {
-            return NextResponse.json(
-              { success: false, error: `Product "${p.name}" is inactive or archived and cannot be ordered.` },
-              { status: 400 }
-            );
-          }
-
-          let retailP = Number(p.price) || 0;
-          const saleP = Number(p.sale_price) || 0;
-          const wholesaleP = Number(p.wholesale_price) || 0;
-          const superWholesaleP = Number(p.super_wholesale_price) || 0;
-          let resolvedSku = p.sku;
-
-          if (item.selectedModel) {
-            const mRows: any = await dbQuery(
-              'SELECT id, name, sku, price FROM product_models WHERE product_id = ? AND (name = ? OR id = ?) LIMIT 1',
-              [item.productId, item.selectedModel, item.selectedModel]
-            );
-            if (mRows && mRows.length > 0) {
-              if (Number(mRows[0].price) > 0) {
-                retailP = Number(mRows[0].price);
-              }
-              if (mRows[0].sku) {
-                resolvedSku = mRows[0].sku;
-              }
-            }
-          }
-
-          const effectiveRetail = (saleP > 0 && saleP < retailP) ? saleP : retailP;
-          if (customerType === 'SUPER_WHOLESALE') {
-            authoritativeUnitPrice = superWholesaleP > 0 ? superWholesaleP : (wholesaleP > 0 ? wholesaleP : effectiveRetail);
-          } else if (customerType === 'WHOLESALE') {
-            authoritativeUnitPrice = wholesaleP > 0 ? wholesaleP : effectiveRetail;
-          } else {
-            authoritativeUnitPrice = effectiveRetail;
-          }
-
-          // Apply product_bulk_pricing tier if applicable
-          try {
-            const bulkRows: any = await dbQuery(
-              'SELECT min_qty, max_qty, discount_percentage FROM product_bulk_pricing WHERE product_id = ? AND min_qty <= ? AND (max_qty >= ? OR max_qty = 0) ORDER BY min_qty DESC LIMIT 1',
-              [item.productId, qty, qty]
-            );
-            if (bulkRows && bulkRows.length > 0 && Number(bulkRows[0].discount_percentage) > 0) {
-              const pct = Math.min(100, Math.max(0, Number(bulkRows[0].discount_percentage)));
-              authoritativeUnitPrice = round2(authoritativeUnitPrice * (1 - pct / 100));
-            }
-          } catch {}
-
-          authoritativeUnitPrice = round2(authoritativeUnitPrice);
-          item.productName = p.name;
-          item.sku = resolvedSku;
-          (item as any).categorySlug = p.category_slug;
-        }
-
-        if (authoritativeUnitPrice <= 0) {
-          return NextResponse.json(
-            {
-              success: false,
-              error: `"${item.productName || 'Item'}" has no valid price configured (Price on request) and cannot be ordered online. Please contact us on WhatsApp for pricing.`,
-            },
-            { status: 400 }
-          );
-        }
-
-        item.price = authoritativeUnitPrice;
-        item.total = round2(authoritativeUnitPrice * qty);
-        item.quantity = qty;
-        computedSubtotal = round2(computedSubtotal + item.total);
+    // 3. Server-side authoritative pricing (lib/billing/orderPricing.ts).
+    // Never trust client-submitted prices, line totals, subtotal, discount, shipping, tax or total.
+    let pricing;
+    try {
+      pricing = await priceOnlineOrder({
+        items: body.items,
+        customerType,
+        customer: {
+          id: body.customer?.id,
+          email: body.customer?.email,
+          phone: body.customer?.phone,
+        },
+        promoCode: body.promoCode,
+        shippingMethod: body.shippingMethod ?? body.deliveryMethod,
+        mode: 'bill',
+      });
+    } catch (err) {
+      if (err instanceof PricingError) {
+        return NextResponse.json({ success: false, error: err.message }, { status: err.status });
       }
-    } else {
-      return NextResponse.json(
-        { success: false, error: 'Database is not configured.' },
-        { status: 503 }
-      );
+      throw err;
     }
 
-    body.subtotal = computedSubtotal;
-
-    // Validate and recompute promo discounts server-side
-    let computedDiscount = 0;
-    if (body.promoCode && isDbConfigured()) {
-      const { getPromoCodeByCodeFromDb } = await import('@/lib/db/repositories/promotions');
-      const { query: dbQuery } = await import('@/lib/db/mysql');
-      const normalizedCode = String(body.promoCode).trim().toUpperCase();
-      const promo = await getPromoCodeByCodeFromDb(normalizedCode);
-
-      if (!promo || !promo.isActive || !promo.onlineAllowed) {
-        return NextResponse.json(
-          { success: false, error: `Promo code "${normalizedCode}" is invalid or inactive.` },
-          { status: 400 }
-        );
-      }
-
-      const now = Date.now();
-      if (promo.startDate && new Date(promo.startDate).getTime() > now) {
-        return NextResponse.json(
-          { success: false, error: `Promo code "${promo.code}" is not active yet.` },
-          { status: 400 }
-        );
-      }
-      if (promo.expiryDate && new Date(promo.expiryDate).getTime() < now) {
-        return NextResponse.json(
-          { success: false, error: `Promo code "${promo.code}" has expired.` },
-          { status: 400 }
-        );
-      }
-      if (promo.minimumOrderAmount && computedSubtotal < promo.minimumOrderAmount) {
-        return NextResponse.json(
-          { success: false, error: `Minimum order of Rs. ${promo.minimumOrderAmount} required for promo "${promo.code}".` },
-          { status: 400 }
-        );
-      }
-      if (promo.usageLimit !== null && promo.usageLimit !== undefined && promo.usedCount >= promo.usageLimit) {
-        return NextResponse.json(
-          { success: false, error: `Promo code "${promo.code}" has reached its usage limit.` },
-          { status: 400 }
-        );
-      }
-      if (promo.perCustomerLimit && promo.perCustomerLimit > 0) {
-        const custKey = body.customer?.id || body.customer?.email || body.customer?.phone;
-        if (custKey) {
-          const usageRows: any = await dbQuery(
-            `SELECT COUNT(*) as cnt FROM promo_code_usages
-             WHERE LOWER(code) = LOWER(?) AND (customer_id = ? OR customer_email = ? OR customer_phone = ?)`,
-            [promo.code, body.customer?.id || '', body.customer?.email || '', body.customer?.phone || '']
-          );
-          const usedByCustomer = Number(usageRows?.[0]?.cnt || 0);
-          if (usedByCustomer >= promo.perCustomerLimit) {
-            return NextResponse.json(
-              { success: false, error: `You have already used promo code "${promo.code}".` },
-              { status: 400 }
-            );
-          }
-        }
-      }
-
-      if (promo.discountType === 'percentage') {
-        computedDiscount = round2((computedSubtotal * Number(promo.discountValue)) / 100);
-      } else {
-        computedDiscount = round2(Number(promo.discountValue) || 0);
-      }
-      if (promo.maximumDiscount && computedDiscount > Number(promo.maximumDiscount)) {
-        computedDiscount = round2(Number(promo.maximumDiscount));
-      }
-      computedDiscount = Math.min(computedSubtotal, Math.max(0, computedDiscount));
-      body.promoCode = promo.code;
-      body.promoDiscountType = promo.discountType;
-      body.promoDiscountValue = promo.discountValue;
-      body.promoDiscountAmount = computedDiscount;
-      body.promoDetails = {
-        code: promo.code,
-        discountType: promo.discountType,
-        discountValue: promo.discountValue,
-        discountAmount: computedDiscount,
-      };
-    }
+    body.items = pricing.items;
+    body.subtotal = pricing.subtotal;
+    body.discount = pricing.discount;
+    body.shipping = pricing.shipping;
+    body.tax = pricing.tax;
+    body.total = pricing.total;
     body.orderSource = 'ONLINE';
+    // Order / invoice numbers are always allocated server-side
+    delete body.id;
+    delete body.invoiceNumber;
+    // Status fields are set by the server only (a customer can never submit a "Paid"/"Delivered" order)
+    body.status = 'Confirmed';
+    body.paymentStatus = targetMethod.type === 'wallet' ? 'Awaiting Verification' : 'Pending';
+    for (const k of [
+      'cashierId', 'cashierName', 'cashierEmail', 'amountPaid', 'changeGiven',
+      'posDiscountType', 'posDiscountValue', 'posDiscountReason',
+      'voidedBy', 'voidedAt', 'voidReason', 'paymentVerification',
+    ]) {
+      delete body[k];
+    }
+    // Drop any client-sent promo fields, then set them only from the server evaluation
+    delete body.promoCode;
+    delete body.promoDiscountType;
+    delete body.promoDiscountValue;
+    delete body.promoDiscountAmount;
+    delete body.promoDetails;
+    if (pricing.promo) {
+      body.promoCode = pricing.promo.code;
+      body.promoDiscountType = pricing.promo.discountType;
+      body.promoDiscountValue = pricing.promo.discountValue;
+      body.promoDiscountAmount = pricing.promo.discountAmount;
+      body.promoDetails = { ...pricing.promo };
+    }
 
-    computedDiscount = round2(Math.min(computedSubtotal, Math.max(0, computedDiscount)));
-    body.discount = computedDiscount;
+    // 4. Double-submit protection: same idempotency key → same order; identical order seconds ago → that order
+    const idempotencyKey = normalizeIdempotencyKey(body.idempotencyKey ?? request.headers.get('idempotency-key'));
+    delete body.idempotencyKey;
+    const { result: order, replayed } = await runOnce(idempotencyKey, async () => {
+      const duplicateId = await findRecentDuplicateOrderId({
+        phone: body.customer?.phone,
+        customerId: body.customerId,
+        total: body.total,
+        items: body.items,
+      });
+      if (duplicateId) {
+        const existing = await getOrderByIdFromDb(duplicateId);
+        if (existing) return { ...existing, duplicate: true } as any;
+      }
+      return createOrderInDb(body);
+    });
+    const isDuplicate = replayed || Boolean((order as any)?.duplicate);
+    if ((order as any)?.duplicate) delete (order as any).duplicate;
+    return NextResponse.json(
+      { success: true, order, ...(isDuplicate ? { duplicate: true } : {}) },
+      { status: isDuplicate ? 200 : 201 }
+    );
 
-    // Compute shipping and tax strictly on the server from store_settings
-    const storeSettings = await import('@/lib/db/repositories/settings')
-      .then((m) => m.getStoreSettingsFromDb())
-      .catch(() => null);
-    const freeThreshold = Number(storeSettings?.freeShippingThreshold ?? 5000);
-    const standardFee = Number(storeSettings?.standardShippingFee ?? 250);
-    const expressFee = Number(storeSettings?.expressShippingFee ?? standardFee);
-    const taxPct = Number(storeSettings?.taxPercentage ?? 0);
-
-    const shippingMethod = String(body.shippingMethod || '').toLowerCase();
-    const baseShippingFee = shippingMethod === 'express' ? expressFee : standardFee;
-    const computedShipping =
-      freeThreshold > 0 && computedSubtotal >= freeThreshold
-        ? 0
-        : round2(Math.max(0, baseShippingFee));
-    body.shipping = computedShipping;
-
-    const taxableAmount = Math.max(0, computedSubtotal - computedDiscount);
-    const computedTax = taxPct > 0 ? round2((taxableAmount * taxPct) / 100) : 0;
-    body.tax = computedTax;
-    body.total = round2(Math.max(0, computedSubtotal - computedDiscount + computedShipping + computedTax));
-
-    const order = await createOrderInDb(body);
-    return NextResponse.json({ success: true, order }, { status: 201 });
   } catch (err: any) {
     console.error('Error creating order in MySQL:', err?.message || err);
     return NextResponse.json(

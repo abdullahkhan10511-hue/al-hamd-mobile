@@ -16,6 +16,7 @@ export default function CartPage() {
     subtotal,
     shipping,
     discount,
+    tax,
     total,
     updateQuantity,
     removeFromCart,
@@ -319,6 +320,12 @@ export default function CartPage() {
                   {shipping === 0 ? 'FREE' : formatPrice(shipping)}
                 </span>
               </div>
+              {tax > 0 && (
+                <div className="flex justify-between">
+                  <span>Tax</span>
+                  <span className="font-mono text-neutral-950 font-semibold">{formatPrice(tax)}</span>
+                </div>
+              )}
               <div className="pt-3 border-t border-neutral-200 flex justify-between text-base font-extrabold text-neutral-950">
                 <span>Estimated Total</span>
                 <span className="font-mono text-lg">{formatPrice(total)}</span>

@@ -9,6 +9,8 @@ import { isDealCurrentlyActive } from '@/lib/db/deals';
 import { useCustomerAuth } from '@/context/CustomerAuthContext';
 import { getProductEffectivePrice, getModelEffectivePrice } from '@/lib/wholesale';
 import { isProductAvailableForOnlineOrder, isProductCatalogActive } from '@/lib/catalog/availability';
+import { fetchOrderQuote, toQuoteItems, OrderQuote } from '@/lib/billing/checkoutClient';
+import { computeShippingFee } from '@/lib/billing/money';
 
 export interface AppliedPromoInfo {
   code: string;
@@ -58,6 +60,8 @@ interface CartContextType {
   subtotal: number;
   shipping: number;
   discount: number;
+  /** Tax from store settings (server quote). */
+  tax: number;
   total: number;
   isWholesale: boolean;
   isSuperWholesale: boolean;
@@ -809,24 +813,65 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setAppliedDiscountPercentage(0);
   };
 
+  // Local ESTIMATES — shown only until the server quote (same code as billing) arrives.
   const discount = useMemo(() => {
     if (!appliedPromo) return 0;
     if (appliedPromo.discountType === 'percentage') {
-      const calculated = Math.round(subtotal * (appliedPromo.discountValue / 100));
-      return Math.min(subtotal, appliedPromo.discountAmount || calculated);
+      // Recompute from the CURRENT subtotal (a stored amount goes stale when the cart changes)
+      return Math.min(subtotal, Math.round(subtotal * (appliedPromo.discountValue / 100)));
     }
     return Math.min(subtotal, appliedPromo.discountAmount);
   }, [subtotal, appliedPromo]);
 
-  const shipping = useMemo(() => {
-    if (cart.length === 0) return 0;
-    return subtotal - discount >= freeShippingThreshold ? 0 : shippingFee;
-  }, [subtotal, discount, cart.length, freeShippingThreshold, shippingFee]);
+  const shipping = useMemo(
+    () =>
+      computeShippingFee({
+        subtotal,
+        settings: { freeShippingThreshold, standardShippingFee: shippingFee },
+        hasItems: cart.length > 0,
+      }),
+    [subtotal, cart.length, freeShippingThreshold, shippingFee]
+  );
 
   const total = useMemo(
     () => Math.max(0, Math.round(subtotal - discount + shipping)),
     [subtotal, discount, shipping]
   );
+
+  // Server quote: exact billed numbers for the current cart + promo + customer tier
+  const [quote, setQuote] = useState<OrderQuote | null>(null);
+  const quoteItemsKey = JSON.stringify(toQuoteItems(cart));
+  useEffect(() => {
+    if (!hasHydrated) return;
+    const items = JSON.parse(quoteItemsKey);
+    if (items.length === 0) {
+      setQuote(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(async () => {
+      const { quote: q } = await fetchOrderQuote({ items, promoCode: appliedPromo?.code || null }, ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      setQuote(q);
+      if (q?.promoError && appliedPromo) {
+        // A stale / no-longer-valid code in the browser is never applied
+        setAppliedPromo(null);
+        setPromoCode('');
+        setAppliedDiscountPercentage(0);
+        setCartNotices([`Promo code "${appliedPromo.code}" was removed: ${q.promoError}`]);
+      }
+    }, 300);
+    return () => {
+      ctrl.abort();
+      clearTimeout(timer);
+    };
+  }, [hasHydrated, quoteItemsKey, appliedPromo, customer?.id, customer?.customerType]);
+
+  const billedSubtotal = quote ? quote.subtotal : subtotal;
+  const billedDiscount = quote ? quote.discount : discount;
+  const billedShipping = quote ? quote.shipping : shipping;
+  const billedTax = quote ? quote.tax : 0;
+  const billedTotal = quote ? quote.total : total;
 
   const dismissToast = () => {
     setShowAddedToast(false);
@@ -846,10 +891,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       updateQuantity,
       clearCart,
       totalItems,
-      subtotal,
-      shipping,
-      discount,
-      total,
+      subtotal: billedSubtotal,
+      shipping: billedShipping,
+      discount: billedDiscount,
+      tax: billedTax,
+      total: billedTotal,
       isWholesale,
       isSuperWholesale,
       isCartOpen,
@@ -879,10 +925,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       updateQuantity,
       clearCart,
       totalItems,
-      subtotal,
-      shipping,
-      discount,
-      total,
+      billedSubtotal,
+      billedShipping,
+      billedDiscount,
+      billedTax,
+      billedTotal,
       isWholesale,
       isSuperWholesale,
       isCartOpen,

@@ -21,10 +21,10 @@ export function invalidateDashboardCache(): void {
 }
 
 const EXCLUDED_ORDER_STATUSES_SQL =
-  "LOWER(TRIM(COALESCE(status, ''))) NOT IN ('cancelled', 'canceled', 'returned', 'void', 'voided')";
+  "LOWER(TRIM(COALESCE(status, ''))) NOT IN ('cancelled', 'canceled', 'returned', 'refunded', 'void', 'voided')";
 
 const EXCLUDED_ORDER_STATUSES_ALIASED_SQL =
-  "LOWER(TRIM(COALESCE(o.status, ''))) NOT IN ('cancelled', 'canceled', 'returned', 'void', 'voided')";
+  "LOWER(TRIM(COALESCE(o.status, ''))) NOT IN ('cancelled', 'canceled', 'returned', 'refunded', 'void', 'voided')";
 
 const ACTIVE_PRODUCT_SQL =
   "LOWER(TRIM(COALESCE(status, 'active'))) = 'active' AND COALESCE(is_active, 1) = 1";

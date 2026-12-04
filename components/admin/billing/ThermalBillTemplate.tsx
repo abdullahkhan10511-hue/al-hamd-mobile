@@ -310,6 +310,14 @@ export default function ThermalBillTemplate({
           <span className="text-right shrink-0">{order.shipping === 0 ? 'FREE' : formatPrice(order.shipping)}</span>
         </div>
 
+        {/* Tax must be printed whenever charged so the receipt lines add up to TOTAL (no hidden charges) */}
+        {order.tax !== undefined && order.tax > 0 && (
+          <div className="flex justify-between items-center">
+            <span className="shrink-0">Tax</span>
+            <span className="text-right shrink-0">{formatPrice(order.tax)}</span>
+          </div>
+        )}
+
         <div className="border-b border-neutral-900 my-1"></div>
 
         <div className="flex justify-between items-center font-bold text-xs pt-0.5">

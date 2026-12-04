@@ -18,6 +18,7 @@ export function CartDrawer() {
     subtotal,
     shipping,
     discount,
+    tax,
     total,
     promoCode,
     appliedPromo,
@@ -228,6 +229,12 @@ export function CartDrawer() {
                         )}
                       </span>
                     </div>
+                    {tax > 0 && (
+                      <div className="flex justify-between">
+                        <span>Tax</span>
+                        <span className="font-mono text-neutral-900 font-semibold">{formatPrice(tax)}</span>
+                      </div>
+                    )}
 
                     <div className="pt-2 border-t border-neutral-200 flex justify-between text-sm font-bold text-neutral-950">
                       <span>Total</span>

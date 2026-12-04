@@ -28,7 +28,7 @@ import { useCart } from '@/context/CartContext';
 import { useCustomerAuth } from '@/context/CustomerAuthContext';
 import { formatPrice, getValidImageSrc } from '@/lib/utils';
 import { getProductEffectivePrice, getModelEffectivePrice } from '@/lib/wholesale';
-import { createOrder } from '@/lib/db/orders';
+import { submitOrder, fetchOrderQuote, toQuoteItems, newIdempotencyKey, OrderQuote } from '@/lib/billing/checkoutClient';
 import { Order, PaymentMethodConfig, PaymentSecuritySettings, PaymentStatus } from '@/types/admin';
 import { CartItem } from '@/types';
 import {
@@ -296,6 +296,37 @@ function CheckoutContent() {
   const shippingCost = deliveryMethod === 'express' ? expressFee : standardFee;
   const grandTotal = Math.max(0, Math.round(subtotal - discount + shippingCost));
 
+  // Server quote = the exact numbers POST /api/orders will bill (same pricing code).
+  // The local values above are only a placeholder until the quote arrives.
+  const [quote, setQuote] = useState<OrderQuote | null>(null);
+  const idempotencyKeyRef = useRef<string>(newIdempotencyKey());
+  const quoteItemsKey = JSON.stringify(toQuoteItems(checkoutItems));
+  useEffect(() => {
+    const items = JSON.parse(quoteItemsKey);
+    if (items.length === 0) {
+      setQuote(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(async () => {
+      const { quote: q } = await fetchOrderQuote(
+        { items, promoCode: appliedPromo?.code || null, shippingMethod: deliveryMethod },
+        ctrl.signal
+      );
+      if (!ctrl.signal.aborted) setQuote(q);
+    }, 250);
+    return () => {
+      ctrl.abort();
+      clearTimeout(timer);
+    };
+  }, [quoteItemsKey, appliedPromo?.code, deliveryMethod, customer?.id]);
+
+  const billedSubtotal = quote ? quote.subtotal : subtotal;
+  const billedDiscount = quote ? quote.discount : discount;
+  const billedShipping = quote ? quote.shipping : shippingCost;
+  const billedTax = quote ? quote.tax : 0;
+  const billedTotal = quote ? quote.total : grandTotal;
+
   // Selected payment method config
   const selectedMethod = paymentMethods.find((m) => m.id === selectedMethodId) || paymentMethods[0];
 
@@ -532,7 +563,9 @@ function CheckoutContent() {
       }
 
       // Persist real order in database with PKR currency & unique ORD-2026 ID
-      const newOrder = await createOrder({
+      // Prices, discount, shipping, tax and total are recomputed by the server; only the server result is shown.
+      const newOrder = await submitOrder({
+        shippingMethod: deliveryMethod,
         orderType: isSuperWholesale ? 'super_wholesale' : isWholesale ? 'wholesale' : 'online',
         customerType: isSuperWholesale ? 'SUPER_WHOLESALE' : isWholesale ? 'WHOLESALE' : 'RETAIL',
         shopName: isWholesaleTier ? customer?.shopName : undefined,
@@ -572,7 +605,7 @@ function CheckoutContent() {
         promoDiscountType: appliedPromo ? appliedPromo.discountType : undefined,
         promoDiscountValue: appliedPromo ? appliedPromo.discountValue : undefined,
         promoDetails: appliedPromo ? appliedPromo : undefined,
-      });
+      }, idempotencyKeyRef.current);
 
       // Save / update wholesale customer profile for future instant checkout
       if (isWholesaleTier && customer) {
@@ -1718,7 +1751,7 @@ function CheckoutContent() {
                         </span>
                       </div>
                       <div className="text-[11px] font-bold text-emerald-800 mt-0.5">
-                        Discount: -Rs. {discount.toLocaleString('en-PK')}
+                        Discount: -Rs. {billedDiscount.toLocaleString('en-PK')}
                       </div>
                     </div>
                     <button
@@ -1739,23 +1772,34 @@ function CheckoutContent() {
               <div className="space-y-2.5 text-xs text-neutral-600 pt-4 border-t border-neutral-100">
                 <div className="flex justify-between">
                   <span>Subtotal</span>
-                  <span className="font-mono text-neutral-950 font-semibold">{formatPrice(subtotal)}</span>
+                  <span className="font-mono text-neutral-950 font-semibold">{formatPrice(billedSubtotal)}</span>
                 </div>
-                {discount > 0 && (
+                {billedDiscount > 0 && (
                   <div className="flex justify-between text-emerald-600 font-semibold">
                     <span>Discount {appliedPromo ? `(${appliedPromo.code})` : ''}</span>
-                    <span className="font-mono">-{formatPrice(discount)}</span>
+                    <span className="font-mono">-{formatPrice(billedDiscount)}</span>
                   </div>
                 )}
                 <div className="flex justify-between">
                   <span>Delivery ({deliveryMethod === 'express' ? 'Express' : 'Standard'})</span>
                   <span className="font-mono text-neutral-950 font-semibold">
-                    {shippingCost === 0 ? <span className="text-emerald-700 uppercase text-[11px]">Free</span> : formatPrice(shippingCost)}
+                    {billedShipping === 0 ? <span className="text-emerald-700 uppercase text-[11px]">Free</span> : formatPrice(billedShipping)}
                   </span>
                 </div>
+                {billedTax > 0 && (
+                  <div className="flex justify-between">
+                    <span>Tax</span>
+                    <span className="font-mono text-neutral-950 font-semibold">{formatPrice(billedTax)}</span>
+                  </div>
+                )}
+                {quote?.promoError && appliedPromo && (
+                  <p className="text-[11px] font-semibold text-rose-600">
+                    {quote.promoError} The discount will not be applied.
+                  </p>
+                )}
                 <div className="pt-3 border-t border-neutral-200 flex justify-between text-base font-extrabold text-neutral-950">
                   <span>Total (PKR)</span>
-                  <span className="font-mono text-lg">{formatPrice(grandTotal)}</span>
+                  <span className="font-mono text-lg">{formatPrice(billedTotal)}</span>
                 </div>
               </div>
 
@@ -1776,8 +1820,8 @@ function CheckoutContent() {
                 {isProcessing
                   ? 'Confirming...'
                   : isWholesale
-                  ? `Confirm & Place Order • ${formatPrice(grandTotal)}`
-                  : `Confirm Order • ${formatPrice(grandTotal)}`}
+                  ? `Confirm & Place Order • ${formatPrice(billedTotal)}`
+                  : `Confirm Order • ${formatPrice(billedTotal)}`}
               </button>
 
               <div className="p-3.5 bg-neutral-50 rounded-2xl border border-neutral-100 flex items-center gap-2.5 text-[11px] text-neutral-500">

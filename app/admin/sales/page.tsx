@@ -6,6 +6,7 @@ import { Order } from '@/types/admin';
 import { Product } from '@/types';
 import { useAdminAuth } from '@/context/AdminAuthContext';
 import { formatPrice } from '@/lib/utils';
+import { isRevenueOrderStatus } from '@/lib/billing/money';
 import { parseDbUtc, getPakistanDayStart, getPakistanMonthStart, getPakistanYearStart } from '@/lib/time/pakistanTime';
 import {
   TrendingUp,
@@ -35,7 +36,8 @@ export default function AdminSalesPage() {
     ])
       .then(([ordData, prodData]) => {
         if (!active) return;
-        if (ordData?.success && Array.isArray(ordData.orders)) setOrders(ordData.orders);
+        // Cancelled / refunded / voided orders are not sales
+        if (ordData?.success && Array.isArray(ordData.orders)) setOrders(ordData.orders.filter((o: Order) => isRevenueOrderStatus(o.status)));
         if (prodData?.success && Array.isArray(prodData.products)) setProducts(prodData.products);
       })
       .catch(() => {});

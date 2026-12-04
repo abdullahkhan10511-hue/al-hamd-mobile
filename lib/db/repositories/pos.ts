@@ -5,6 +5,8 @@ import { getProductByIdFromDb } from '@/lib/db/repositories/products';
 import { createOrderInDb } from '@/lib/db/repositories/orders';
 import { isDbConfigured, query } from '../mysql';
 import { getPakistanDayRangeUtc } from '@/lib/time/pakistanTime';
+import { roundPKR, isRevenueOrderStatus } from '@/lib/billing/money';
+import { evaluatePromo } from '@/lib/billing/promoRules';
 import { RowDataPacket } from 'mysql2/promise';
 
 export interface PosCartItem {
@@ -51,6 +53,7 @@ export async function createPosSaleInDb(params: CreatePosSaleParams): Promise<Po
   }
 
   const validatedItems: OrderItem[] = [];
+  const catalogById = new Map<string, unknown>();
   let calculatedSubtotal = 0;
 
   for (const cartItem of params.items) {
@@ -59,6 +62,7 @@ export async function createPosSaleInDb(params: CreatePosSaleParams): Promise<Po
     }
 
     const product = await getProductByIdFromDb(cartItem.productId);
+    if (product) catalogById.set(product.id, product);
     if (!product || product.status === 'inactive' || product.status === 'archived') {
       return {
         success: false,
@@ -66,7 +70,7 @@ export async function createPosSaleInDb(params: CreatePosSaleParams): Promise<Po
       };
     }
 
-    const round2 = (n: number) => Math.round(n * 100) / 100;
+    const round2 = roundPKR;
     const prodSalePrice = Number((product as any).salePrice || 0);
     let unitPrice =
       prodSalePrice > 0 && prodSalePrice < product.price
@@ -109,8 +113,9 @@ export async function createPosSaleInDb(params: CreatePosSaleParams): Promise<Po
     }
 
     const rawLineTotal = unitPrice * cartItem.quantity;
-    const itemDiscount = Math.min(rawLineTotal, Math.max(0, cartItem.itemDiscount || 0));
-    const lineTotal = Math.max(0, rawLineTotal - itemDiscount);
+    const rawLineTotalRounded = roundPKR(rawLineTotal);
+    const itemDiscount = Math.min(rawLineTotalRounded, Math.max(0, roundPKR(cartItem.itemDiscount || 0)));
+    const lineTotal = Math.max(0, rawLineTotalRounded - itemDiscount);
 
     calculatedSubtotal += lineTotal;
 
@@ -131,7 +136,7 @@ export async function createPosSaleInDb(params: CreatePosSaleParams): Promise<Po
     });
   }
 
-  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const round2 = roundPKR;
   calculatedSubtotal = round2(calculatedSubtotal);
 
   // Calculate order-level discount (manual POS discount or promoCode)
@@ -149,30 +154,25 @@ export async function createPosSaleInDb(params: CreatePosSaleParams): Promise<Po
   } else if (params.promoCode) {
     const { getPromoCodeByCodeFromDb } = await import('@/lib/db/repositories/promotions');
     const promo = await getPromoCodeByCodeFromDb(params.promoCode);
-    if (!promo || !promo.isActive || !promo.posAllowed) {
+    if (!promo) {
       return { success: false, error: `Promo code "${params.promoCode}" is invalid or not allowed on POS.` };
     }
-    const now = Date.now();
-    if (promo.startDate && new Date(promo.startDate).getTime() > now) {
-      return { success: false, error: `Promo code "${promo.code}" is not active yet.` };
+    // Same promo rules as online orders (lib/billing/promoRules.ts)
+    const evaluation = evaluatePromo(promo, {
+      channel: 'POS',
+      subtotal: calculatedSubtotal,
+      lines: validatedItems.map((it) => ({
+        productId: it.productId,
+        categorySlug: (catalogById.get(it.productId) as any)?.categorySlug,
+        categoryName: (catalogById.get(it.productId) as any)?.category,
+        lineTotal: it.total,
+      })),
+      customerEmail: params.customer?.email,
+    });
+    if (!evaluation.ok) {
+      return { success: false, error: evaluation.error };
     }
-    if (promo.expiryDate && new Date(promo.expiryDate).getTime() < now) {
-      return { success: false, error: `Promo code "${promo.code}" has expired.` };
-    }
-    if (promo.minimumOrderAmount && calculatedSubtotal < promo.minimumOrderAmount) {
-      return { success: false, error: `Minimum order of Rs. ${promo.minimumOrderAmount} required for promo "${promo.code}".` };
-    }
-    if (promo.usageLimit !== null && promo.usageLimit !== undefined && promo.usedCount >= promo.usageLimit) {
-      return { success: false, error: `Promo code "${promo.code}" has reached its usage limit.` };
-    }
-    if (promo.discountType === 'percentage') {
-      promoDiscountAmount = round2((calculatedSubtotal * Number(promo.discountValue)) / 100);
-    } else {
-      promoDiscountAmount = round2(Number(promo.discountValue) || 0);
-    }
-    if (promo.maximumDiscount && promoDiscountAmount > Number(promo.maximumDiscount)) {
-      promoDiscountAmount = round2(Number(promo.maximumDiscount));
-    }
+    promoDiscountAmount = evaluation.discount;
     promoDiscountAmount = Math.min(calculatedSubtotal, Math.max(0, promoDiscountAmount));
     overallDiscount = promoDiscountAmount;
     promoDetails = {
@@ -281,7 +281,7 @@ export async function getPosDailySummaryFromDb(cashierEmail?: string): Promise<{
   let voidedCount = 0;
 
   for (const o of rows) {
-    if (o.status === 'Cancelled' || o.voided_at) {
+    if (!isRevenueOrderStatus(o.status) || o.voided_at) {
       voidedCount++;
       continue;
     }

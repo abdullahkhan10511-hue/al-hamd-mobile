@@ -927,7 +927,8 @@ export async function createOrderInDb(
       );
       if (promoRows && promoRows.length > 0) {
         const pRow = promoRows[0];
-        if (pRow.usage_limit !== null && pRow.usage_limit !== undefined && Number(pRow.used_count) >= Number(pRow.usage_limit)) {
+        // usage_limit NULL or 0 = unlimited (same rule as lib/billing/promoRules.ts)
+        if (Number(pRow.usage_limit || 0) > 0 && Number(pRow.used_count) >= Number(pRow.usage_limit)) {
           throw new Error(`Promo code "${promoCode}" has reached its usage limit.`);
         }
         await conn.execute(
