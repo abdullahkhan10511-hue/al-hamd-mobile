@@ -1,5 +1,6 @@
 import 'server-only';
 import { query, execute, withTransaction, isDbConfigured, toSqlInt } from '../mysql';
+import { getPakistanYear } from '@/lib/time/pakistanTime';
 import { Order, OrderItem, OrderStatus, PaymentStatus, OrderType, CustomerType } from '@/types/admin';
 import { RowDataPacket } from 'mysql2/promise';
 import { logActivity } from '@/lib/db/repositories/activity';
@@ -305,7 +306,7 @@ function extractYearSeq(value: unknown): number {
 }
 
 export async function generateNextOrderIdInDb(): Promise<string> {
-  const year = new Date().getFullYear();
+  const year = getPakistanYear();
   const rows = await query<RowDataPacket[]>(
     'SELECT id FROM orders WHERE id LIKE ?',
     [`ORD-${year}-%`]
@@ -320,7 +321,7 @@ export async function generateNextOrderIdInDb(): Promise<string> {
 }
 
 export async function generateNextInvoiceNumberInDb(): Promise<string> {
-  const year = new Date().getFullYear();
+  const year = getPakistanYear();
   const rows = await query<RowDataPacket[]>(
     'SELECT invoice_number FROM orders WHERE invoice_number LIKE ?',
     [`INV-${year}-%`]
@@ -336,8 +337,29 @@ export async function generateNextInvoiceNumberInDb(): Promise<string> {
 
 let idSeqMutex: Promise<void> = Promise.resolve();
 
+/**
+ * Next sequence value: always above BOTH the stored order_sequences counter and the highest
+ * number already present in the orders table. A missing row (undefined) or a counter that is
+ * behind existing data (e.g. live DB had ORD-2026-000002 before order_sequences existed) can
+ * therefore never cause a number to be reused.
+ */
+export function computeNextSequence(storedLastVal: number | null | undefined, existingMax: number): number {
+  const stored = Number.isFinite(Number(storedLastVal)) ? Math.max(0, Math.floor(Number(storedLastVal))) : 0;
+  const existing = Number.isFinite(existingMax) ? Math.max(0, Math.floor(existingMax)) : 0;
+  return Math.max(stored, existing) + 1;
+}
+
+export function formatYearSequence(prefix: 'ORD' | 'INV', year: number, seq: number): string {
+  return `${prefix}-${year}-${String(seq).padStart(6, '0')}`;
+}
+
+function isMissingTableError(err: any): boolean {
+  return err?.errno === 1146 || err?.code === 'ER_NO_SUCH_TABLE' || /no such table|doesn't exist/i.test(err?.message || '');
+}
+
 async function allocateOrderAndInvoiceNumbers(conn: any): Promise<{ orderId: string; invoiceNumber: string }> {
-  const year = new Date().getFullYear();
+  // Yearly numbering follows the Pakistan calendar year (DB clock is UTC)
+  const year = getPakistanYear();
   let release!: () => void;
   const prev = idSeqMutex;
   idSeqMutex = new Promise<void>((res) => { release = res; });
@@ -365,40 +387,44 @@ async function allocateOrderAndInvoiceNumbers(conn: any): Promise<{ orderId: str
       if (seq > existingInvMax) existingInvMax = seq;
     }
 
-    let ordNext = existingOrdMax + 1;
-    let invNext = existingInvMax + 1;
+    // Without order_sequences (live DB today) numbers come from the locked MAX of existing orders.
+    let ordNext = computeNextSequence(undefined, existingOrdMax);
+    let invNext = computeNextSequence(undefined, existingInvMax);
 
-    // Keep order_sequences in sync if the table exists, never allowing sequence to fall behind orders
+    // If order_sequences exists: a missing row is initialised, and a row that is behind the orders
+    // table is lifted, from the highest existing number — all inside this same transaction.
+    const ordKey = `ORD-${year}`;
+    const invKey = `INV-${year}`;
+    let seqRows: any[] | null = null;
     try {
-      const ordKey = `ORD-${year}`;
-      const invKey = `INV-${year}`;
-      const [seqRows] = await conn.query(
+      const [rows] = await conn.query(
         'SELECT seq_key, last_val FROM order_sequences WHERE seq_key IN (?, ?) FOR UPDATE',
         [ordKey, invKey]
       );
-      const seqMap = new Map<string, number>((seqRows || []).map((r: any) => [r.seq_key, Number(r.last_val) || 0]));
+      seqRows = rows || [];
+    } catch (err) {
+      if (!isMissingTableError(err)) throw err;
+      seqRows = null; // table not created yet — MAX(...) values above are authoritative
+    }
 
-      ordNext = Math.max((seqMap.get(ordKey) || 0) + 1, existingOrdMax + 1);
-      invNext = Math.max((seqMap.get(invKey) || 0) + 1, existingInvMax + 1);
+    if (seqRows) {
+      const seqMap = new Map<string, number>(seqRows.map((r: any) => [r.seq_key, Number(r.last_val) || 0]));
+      ordNext = computeNextSequence(seqMap.get(ordKey), existingOrdMax);
+      invNext = computeNextSequence(seqMap.get(invKey), existingInvMax);
 
-      if (!seqMap.has(ordKey)) {
-        await conn.execute('INSERT INTO order_sequences (seq_key, last_val) VALUES (?, ?)', [ordKey, ordNext]);
-      } else {
-        await conn.execute('UPDATE order_sequences SET last_val = ? WHERE seq_key = ?', [ordNext, ordKey]);
+      for (const [key, next] of [[ordKey, ordNext], [invKey, invNext]] as const) {
+        if (seqMap.has(key)) {
+          await conn.execute('UPDATE order_sequences SET last_val = ? WHERE seq_key = ?', [next, key]);
+        } else {
+          // Row missing: initialise it at the value we are about to use (already >= existing max + 1)
+          await conn.execute('INSERT INTO order_sequences (seq_key, last_val) VALUES (?, ?)', [key, next]);
+        }
       }
-
-      if (!seqMap.has(invKey)) {
-        await conn.execute('INSERT INTO order_sequences (seq_key, last_val) VALUES (?, ?)', [invKey, invNext]);
-      } else {
-        await conn.execute('UPDATE order_sequences SET last_val = ? WHERE seq_key = ?', [invNext, invKey]);
-      }
-    } catch {
-      // order_sequences table not present; ordNext / invNext already derived from MAX(...) FOR UPDATE
     }
 
     return {
-      orderId: `ORD-${year}-${ordNext.toString().padStart(6, '0')}`,
-      invoiceNumber: `INV-${year}-${invNext.toString().padStart(6, '0')}`,
+      orderId: formatYearSequence('ORD', year, ordNext),
+      invoiceNumber: formatYearSequence('INV', year, invNext),
     };
   } finally {
     release();
@@ -416,7 +442,9 @@ export async function createOrderInDb(
     .catch(() => null);
   const allowZeroStockOnlineOrders = storeSettings?.allowZeroStockOnlineOrders !== false;
 
-  const maxAttempts = (!orderData.id || !orderData.invoiceNumber) ? 3 : 1;
+  // Order/invoice numbers are ALWAYS allocated server-side. Any client-supplied id / invoiceNumber
+  // (e.g. from the public POST /api/orders body) is ignored so a number can never be reused or chosen.
+  const maxAttempts = 3;
   let lastError: any = null;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -426,11 +454,9 @@ export async function createOrderInDb(
     await ensureOrderItemsDealSchema(conn);
 
     // 1. Generate IDs atomically inside transaction
-    const allocated = (!orderData.id || !orderData.invoiceNumber)
-      ? await allocateOrderAndInvoiceNumbers(conn)
-      : null;
-    const orderId = orderData.id || allocated!.orderId;
-    const invoiceNumber = orderData.invoiceNumber || allocated!.invoiceNumber;
+    const allocated = await allocateOrderAndInvoiceNumbers(conn);
+    const orderId = allocated.orderId;
+    const invoiceNumber = allocated.invoiceNumber;
 
     // 1.5. Validate all item prices: unit prices must be strictly greater than 0
     for (const item of orderData.items) {

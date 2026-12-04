@@ -5,6 +5,13 @@ import { query, isDbConfigured } from '../mysql';
 import { serverCache } from '@/lib/cache/memoryCache';
 import { getDataFilePath } from '@/lib/storage/dataDir';
 import { checkHasShopStockColumn } from './products';
+import {
+  getPakistanDayRangeUtc,
+  getPakistanDayStart,
+  getPakistanDateKey,
+  parseDbUtc,
+  toUtcSqlDateTime,
+} from '@/lib/time/pakistanTime';
 
 export const DASHBOARD_CACHE_KEY = 'admin:dashboard:summary';
 const DASHBOARD_CACHE_TTL_MS = 60_000;
@@ -114,10 +121,7 @@ export interface DashboardSummary {
   }>;
 }
 
-function toSqlUtcDateTime(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
-}
+const toSqlUtcDateTime = toUtcSqlDateTime;
 
 /**
  * Computes [startUtc, endUtc) for "today" in Asia/Karachi (UTC+05:00).
@@ -127,22 +131,8 @@ export function getKarachiTodayUtcWindow(now = new Date()): {
   startUtc: string;
   endUtc: string;
 } {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Karachi',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
-  const karachiDate = formatter.format(now); // YYYY-MM-DD
-  const [y, m, d] = karachiDate.split('-').map(Number);
-  // 00:00:00 Asia/Karachi (UTC+5) is 19:00:00 UTC on previous day
-  const startMs = Date.UTC(y, m - 1, d, 0, 0, 0) - 5 * 3600 * 1000;
-  const endMs = startMs + 24 * 3600 * 1000;
-  return {
-    karachiDate,
-    startUtc: toSqlUtcDateTime(new Date(startMs)),
-    endUtc: toSqlUtcDateTime(new Date(endMs)),
-  };
+  const { pakistanDate, startUtc, endUtc } = getPakistanDayRangeUtc(now);
+  return { karachiDate: pakistanDate, startUtc, endUtc };
 }
 
 function readFallbackInquiries(): Array<{ id: string; name?: string; status?: string; createdAt?: string }> {
@@ -191,7 +181,8 @@ export async function getAdminDashboardSummaryFromDb(forceFresh = false): Promis
       const now = new Date();
       const { startUtc, endUtc } = getKarachiTodayUtcWindow(now);
       const thirtyDaysAgoSql = toSqlUtcDateTime(new Date(now.getTime() - 30 * 24 * 3600 * 1000));
-      const fiftySixDaysAgoSql = toSqlUtcDateTime(new Date(now.getTime() - 56 * 24 * 3600 * 1000));
+      // Sales chart covers 8 full Pakistan weeks: from 00:00 PKT 55 days ago until now
+      const fiftySixDaysAgoSql = toSqlUtcDateTime(getPakistanDayStart(now, -55));
 
       const [
         products,
@@ -392,35 +383,29 @@ export async function getAdminDashboardSummaryFromDb(forceFresh = false): Promis
         (async (): Promise<DashboardSummary['salesOverview']> => {
           try {
             const rows = await query<RowDataPacket[]>(
-              `SELECT
-                DATE(created_at) AS day_str,
-                COALESCE(SUM(total), 0) AS revenue,
-                COUNT(*) AS order_count
+              `SELECT created_at, total
                FROM orders
                WHERE ${EXCLUDED_ORDER_STATUSES_SQL}
-                 AND created_at >= ?
-               GROUP BY DATE(created_at)
-               ORDER BY day_str ASC`,
+                 AND created_at >= ?`,
               [fiftySixDaysAgoSql]
             );
 
+            // created_at is stored in UTC; bucket each order into its Pakistan calendar day in code
             const dayMap = new Map<string, { revenue: number; count: number }>();
             for (const r of rows) {
-              const key =
-                r.day_str instanceof Date
-                  ? r.day_str.toISOString().slice(0, 10)
-                  : String(r.day_str || '').slice(0, 10);
-              if (key) {
-                dayMap.set(key, {
-                  revenue: Number(r.revenue || 0),
-                  count: Number(r.order_count || 0),
-                });
-              }
+              const at = parseDbUtc(r.created_at);
+              if (!at) continue;
+              const key = getPakistanDateKey(at);
+              const entry = dayMap.get(key) || { revenue: 0, count: 0 };
+              entry.revenue += Number(r.total || 0);
+              entry.count += 1;
+              dayMap.set(key, entry);
             }
 
             const weeks: Array<{ label: string; weekStart: string; revenue: number; orderCount: number }> = [];
-            // Build 8 consecutive 7-day buckets ending today (UTC date aligned)
-            const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+            // Build 8 consecutive 7-day buckets ending today (Pakistan calendar days).
+            // todayUtc = Pakistan date of "now" expressed as a UTC-midnight Date, used only for date-key arithmetic.
+            const todayUtc = new Date(`${getPakistanDateKey(now)}T00:00:00Z`);
             for (let w = 7; w >= 0; w--) {
               const endOffset = w * 7;
               const startOffset = endOffset + 6;

@@ -4,6 +4,7 @@ import { Product } from '@/types';
 import { getProductByIdFromDb } from '@/lib/db/repositories/products';
 import { createOrderInDb } from '@/lib/db/repositories/orders';
 import { isDbConfigured, query } from '../mysql';
+import { getPakistanDayRangeUtc } from '@/lib/time/pakistanTime';
 import { RowDataPacket } from 'mysql2/promise';
 
 export interface PosCartItem {
@@ -260,9 +261,10 @@ export async function getPosDailySummaryFromDb(cashierEmail?: string): Promise<{
     };
   }
 
-  const today = new Date().toISOString().slice(0, 10);
-  let sql = "SELECT * FROM orders WHERE order_source = 'POS' AND DATE(created_at) = ?";
-  const params: any[] = [today];
+  // "Today" = current Pakistan calendar day, converted to a UTC window (created_at is stored in UTC)
+  const { startUtc, endUtc } = getPakistanDayRangeUtc(new Date());
+  let sql = "SELECT * FROM orders WHERE order_source = 'POS' AND created_at >= ? AND created_at < ?";
+  const params: any[] = [startUtc, endUtc];
 
   if (cashierEmail) {
     sql += ' AND cashier_email = ?';

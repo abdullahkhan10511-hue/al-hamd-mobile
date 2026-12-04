@@ -6,6 +6,7 @@ import { Order } from '@/types/admin';
 import { Product } from '@/types';
 import { useAdminAuth } from '@/context/AdminAuthContext';
 import { formatPrice } from '@/lib/utils';
+import { parseDbUtc, getPakistanDayStart, getPakistanMonthStart, getPakistanYearStart } from '@/lib/time/pakistanTime';
 import {
   TrendingUp,
   DollarSign,
@@ -46,40 +47,34 @@ export default function AdminSalesPage() {
   // Filter orders by date range
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
-      const orderDate = new Date(o.createdAt);
-      if (startDate && orderDate < new Date(startDate)) return false;
-      if (endDate) {
-        const end = new Date(endDate);
-        end.setHours(23, 59, 59, 999);
-        if (orderDate > end) return false;
-      }
+      // created_at is UTC; date inputs are Pakistan calendar days
+      const orderDate = parseDbUtc(o.createdAt);
+      if (!orderDate) return !startDate && !endDate;
+      if (startDate && orderDate < getPakistanDayStart(new Date(`${startDate}T12:00:00+05:00`))) return false;
+      if (endDate && orderDate >= getPakistanDayStart(new Date(`${endDate}T12:00:00+05:00`), 1)) return false;
       return true;
     });
   }, [orders, startDate, endDate]);
 
   // Aggregate Metrics
+  // Period boundaries in Pakistan time (Asia/Karachi), compared against UTC created_at
   const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const startOfWeek = new Date(now);
-  startOfWeek.setDate(now.getDate() - 7);
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-  const startOfYear = new Date(now.getFullYear(), 0, 1);
+  const startOfToday = getPakistanDayStart(now);
+  const startOfWeek = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
+  const startOfMonth = getPakistanMonthStart(now);
+  const startOfYear = getPakistanYearStart(now);
+  const sumSince = (from: Date) =>
+    orders
+      .filter((o) => {
+        const at = parseDbUtc(o.createdAt);
+        return at !== null && at >= from;
+      })
+      .reduce((sum, o) => sum + o.total, 0);
 
-  const todaySales = orders
-    .filter((o) => new Date(o.createdAt) >= startOfToday)
-    .reduce((sum, o) => sum + o.total, 0);
-
-  const weeklySales = orders
-    .filter((o) => new Date(o.createdAt) >= startOfWeek)
-    .reduce((sum, o) => sum + o.total, 0);
-
-  const monthlySales = orders
-    .filter((o) => new Date(o.createdAt) >= startOfMonth)
-    .reduce((sum, o) => sum + o.total, 0);
-
-  const yearlySales = orders
-    .filter((o) => new Date(o.createdAt) >= startOfYear)
-    .reduce((sum, o) => sum + o.total, 0);
+  const todaySales = sumSince(startOfToday);
+  const weeklySales = sumSince(startOfWeek);
+  const monthlySales = sumSince(startOfMonth);
+  const yearlySales = sumSince(startOfYear);
 
   const filteredTotalRevenue = filteredOrders.reduce((sum, o) => sum + o.total, 0);
   const filteredOrderCount = filteredOrders.length;
@@ -132,7 +127,8 @@ export default function AdminSalesPage() {
   const salesByDate = useMemo(() => {
     const map = new Map<string, { date: string; revenue: number; ordersCount: number }>();
     filteredOrders.forEach((o) => {
-      const dateStr = new Date(o.createdAt).toLocaleDateString('en-US', {
+      const dateStr = (parseDbUtc(o.createdAt) || new Date(o.createdAt)).toLocaleDateString('en-US', {
+        timeZone: 'Asia/Karachi',
         year: 'numeric',
         month: 'short',
         day: 'numeric',
