@@ -4,6 +4,8 @@ import { getPromoCodeByCodeFromDb } from '@/lib/db/repositories/promotions';
 import { getStoreSettingsFromDb } from '@/lib/db/repositories/settings';
 import { roundPKR, computeShippingFee, computeOrderTotals } from './money';
 import { evaluatePromo, PromoLine } from './promoRules';
+import { resolveTierUnitPrice } from './tierPrice';
+export { resolveTierUnitPrice } from './tierPrice';
 
 /**
  * Server-authoritative pricing for ONLINE orders. Used by POST /api/orders (to bill) and
@@ -145,6 +147,8 @@ export async function priceOnlineOrder(input: {
       const wholesaleP = Number(p.wholesale_price) || 0;
       const superWholesaleP = Number(p.super_wholesale_price) || 0;
       sku = p.sku || undefined;
+      let modelWholesaleP: unknown = null;
+      let modelSuperWholesaleP: unknown = null;
 
       if (raw.selectedModel) {
         const mRows: any = await query(
@@ -157,18 +161,24 @@ export async function priceOnlineOrder(input: {
             throw new PricingError(`Model "${raw.selectedModel}" of "${p.name}" is no longer available.`);
           }
           if (Number(m.price) > 0) retailP = Number(m.price);
+          modelWholesaleP = m.wholesale_price;
+          modelSuperWholesaleP = m.super_wholesale_price;
           if (m.sku) sku = m.sku;
         }
       }
 
       const effectiveRetail = saleP > 0 && saleP < retailP ? saleP : retailP;
-      if (customerType === 'SUPER_WHOLESALE') {
-        unitPrice = superWholesaleP > 0 ? superWholesaleP : wholesaleP > 0 ? wholesaleP : effectiveRetail;
-      } else if (customerType === 'WHOLESALE') {
-        unitPrice = wholesaleP > 0 ? wholesaleP : effectiveRetail;
-      } else {
-        unitPrice = effectiveRetail;
-      }
+      // Owner decision #13: model wholesale prices win, then product-level, then retail (lib/billing/tierPrice.ts)
+      unitPrice = resolveTierUnitPrice(
+        customerType === 'SUPER_WHOLESALE' || customerType === 'WHOLESALE' ? customerType : 'RETAIL',
+        {
+          retail: effectiveRetail,
+          productWholesale: wholesaleP,
+          productSuperWholesale: superWholesaleP,
+          modelWholesale: modelWholesaleP as number | null,
+          modelSuperWholesale: modelSuperWholesaleP as number | null,
+        }
+      );
 
       // Quantity-based bulk pricing tier (optional table)
       try {

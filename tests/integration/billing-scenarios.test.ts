@@ -85,6 +85,18 @@ const SCENARIOS: Scenario[] = [
   { name: 'promo expiring today (date only)', promoCode: 'TODAYONLY', items: [{ productId: 'prod-normal', quantity: 1 }], expect: e(1000, 100, 200, 1100) },
   // usage_limit 0 = unlimited; 10% of 1000 = 100
   { name: 'promo with usage limit 0 (unlimited)', promoCode: 'UNLIM0', items: [{ productId: 'prod-normal', quantity: 1 }], expect: e(1000, 100, 200, 1100) },
+  // Owner decision #13 — model-level wholesale prices. prod-model: retail 3000, wholesale 2500, super 2400.
+  // Model "Max": price 4000, wholesale 2000, super 1800. Model "Pro": price 3500, no wholesale prices.
+  // wholesale + model with its own wholesale price: 2000 + 200
+  { name: 'wholesale + model wholesale price', tier: 'WHOLESALE', items: [{ productId: 'prod-model', quantity: 1, selectedModel: 'Max' }], expect: e(2000, 0, 200, 2200) },
+  // wholesale + model without it → product wholesale 2500 + 200
+  { name: 'wholesale + model without wholesale price (fallback)', tier: 'WHOLESALE', items: [{ productId: 'prod-model', quantity: 1, selectedModel: 'Pro' }], expect: e(2500, 0, 200, 2700) },
+  // super-wholesale + model super price: 1800 + 200
+  { name: 'super-wholesale + model price', tier: 'SUPER_WHOLESALE', items: [{ productId: 'prod-model', quantity: 1, selectedModel: 'Max' }], expect: e(1800, 0, 200, 2000) },
+  // super-wholesale + model without prices → product super 2400 + 200
+  { name: 'super-wholesale + model without price (fallback)', tier: 'SUPER_WHOLESALE', items: [{ productId: 'prod-model', quantity: 1, selectedModel: 'Pro' }], expect: e(2400, 0, 200, 2600) },
+  // retail + same model: unchanged model retail price 4000 + 200
+  { name: 'retail + model with wholesale prices (unchanged)', items: [{ productId: 'prod-model', quantity: 1, selectedModel: 'Max' }], expect: e(4000, 0, 200, 4200) },
 ];
 
 describe('Billing scenarios — quote, order API and stored order agree (Local Test DB)', () => {
@@ -107,6 +119,9 @@ describe('Billing scenarios — quote, order API and stored order agree (Local T
     insertProd.run('prod-hidden', 'Hidden Item', 'hidden-item', 'SKU-HID', 'chargers', 'Chargers', 900, 800, 700, 20, 5, 0);
     db.prepare(
       `INSERT INTO product_models (id, product_id, name, price, stock, sku, is_active) VALUES ('mdl-pro', 'prod-model', 'Pro', 3500, 10, 'SKU-WATCH-PRO', 1)`
+    ).run();
+    db.prepare(
+      `INSERT INTO product_models (id, product_id, name, price, wholesale_price, super_wholesale_price, stock, sku, is_active) VALUES ('mdl-max', 'prod-model', 'Max', 4000, 2000, 1800, 10, 'SKU-WATCH-MAX', 1)`
     ).run();
 
     const insertPromo = db.prepare(`
@@ -184,7 +199,7 @@ describe('Billing scenarios — quote, order API and stored order agree (Local T
     });
   }
 
-  it('#20 cancelled order: stock restored exactly once, total unchanged, excluded from sales', async () => {
+  it('#25 cancelled order: stock restored exactly once, total unchanged, excluded from sales', async () => {
     const before = Number((dbHandle.db.prepare('SELECT stock FROM products WHERE id = ?').get('prod-normal') as any).stock);
     const res = await postOrders(req('/api/orders', {
       items: [{ productId: 'prod-normal', quantity: 2 }],
@@ -204,7 +219,7 @@ describe('Billing scenarios — quote, order API and stored order agree (Local T
     assert.equal(isRevenueOrderStatus(cancelled.status), false);
   });
 
-  it('#21 zero-stock order: stock stays at 0 and quantity is backordered', async () => {
+  it('#26 zero-stock order: stock stays at 0 and quantity is backordered', async () => {
     const row = dbHandle.db.prepare('SELECT stock FROM products WHERE id = ?').get('prod-oos') as any;
     assert.equal(Number(row.stock), 0);
     const item = dbHandle.db.prepare("SELECT fulfilled_quantity, backordered_quantity FROM order_items WHERE product_id = 'prod-oos' ORDER BY rowid DESC LIMIT 1").get() as any;
@@ -212,7 +227,7 @@ describe('Billing scenarios — quote, order API and stored order agree (Local T
     assert.equal(Number(item.backordered_quantity), 3);
   });
 
-  it('#22 POS with 10% discount: receipt totals = saved totals, change = paid − total', async () => {
+  it('#27 POS with 10% discount: receipt totals = saved totals, change = paid − total', async () => {
     // 2 × 1000 + 1 × 800 = 2800; 10% = 280; total 2520; paid 3000 → change 480
     const r = await createPosSaleInDb({
       items: [{ productId: 'prod-normal', quantity: 2 }, { productId: 'prod-cable', quantity: 1 }],
@@ -227,7 +242,7 @@ describe('Billing scenarios — quote, order API and stored order agree (Local T
     assert.deepEqual(pick(r.order), pick(saved));
   });
 
-  it('#23 POS percentage discount rounds to whole rupees', async () => {
+  it('#28 POS percentage discount rounds to whole rupees', async () => {
     // 1999 × 7% = 139.93 → 140; 1999 − 140 = 1859
     const r = await createPosSaleInDb({
       items: [{ productId: 'prod-odd', quantity: 1 }],
@@ -239,7 +254,7 @@ describe('Billing scenarios — quote, order API and stored order agree (Local T
     assert.equal(r.order!.changeGiven, 141);
   });
 
-  it('#24 zero-price and hidden products can never be ordered or quoted', async () => {
+  it('#29 zero-price and hidden products can never be ordered or quoted', async () => {
     for (const productId of ['prod-zero', 'prod-hidden', 'prod-archived']) {
       const body = { items: [{ productId, quantity: 1 }], customer: { firstName: 'X', phone: '03119990002' }, paymentMethodId: 'cod' };
       assert.equal((await postOrders(req('/api/orders', body))).status, 400, productId);
@@ -247,7 +262,7 @@ describe('Billing scenarios — quote, order API and stored order agree (Local T
     }
   });
 
-  it('#25 expired promo is rejected by the order API and reported (not applied) by the quote', async () => {
+  it('#30 expired promo is rejected by the order API and reported (not applied) by the quote', async () => {
     const body = { items: [{ productId: 'prod-normal', quantity: 1 }], promoCode: 'EXPIRED10', customer: { firstName: 'X', phone: '03119990003' }, paymentMethodId: 'cod' };
     assert.equal((await postOrders(req('/api/orders', body))).status, 400);
     const q = await (await postQuote(req('/api/orders/quote', body))).json();
@@ -256,7 +271,7 @@ describe('Billing scenarios — quote, order API and stored order agree (Local T
     assert.ok(q.quote.promoError);
   });
 
-  it('#26 double submit: same idempotency key (even concurrent) and identical retry create ONE order', async () => {
+  it('#31 double submit: same idempotency key (even concurrent) and identical retry create ONE order', async () => {
     const body = {
       items: [{ productId: 'prod-normal', quantity: 1 }],
       customer: { firstName: 'Double', phone: '03119990004' },
@@ -279,7 +294,7 @@ describe('Billing scenarios — quote, order API and stored order agree (Local T
     assert.equal(Number(count.n), 1);
   });
 
-  it('#27 order numbers are unique and increasing; client cannot set them', async () => {
+  it('#32 order numbers are unique and increasing; client cannot set them', async () => {
     const ids: string[] = [];
     for (let i = 0; i < 3; i++) {
       const res = await postOrders(req('/api/orders', {
@@ -295,5 +310,82 @@ describe('Billing scenarios — quote, order API and stored order agree (Local T
     assert.ok(!ids.includes('ORD-2026-000001'));
     const nums = ids.map((id) => Number(id.split('-')[2]));
     assert.ok(nums[0] < nums[1] && nums[1] < nums[2]);
+  });
+
+  // Owner decision #15 — refunds put stock back exactly once (same rules as cancel/void)
+  const stockOf = (id: string, col: 'stock' | 'shop_stock' = 'stock') =>
+    Number((dbHandle.db.prepare(`SELECT ${col} AS v FROM products WHERE id = ?`).get(id) as any).v);
+
+  it('#33 refund of a delivered online order restocks warehouse once; total unchanged; excluded from sales', async () => {
+    const before = stockOf('prod-normal');
+    const shopBefore = stockOf('prod-normal', 'shop_stock');
+    const res = await postOrders(req('/api/orders', {
+      items: [{ productId: 'prod-normal', quantity: 2 }],
+      customer: { firstName: 'Refund', phone: '03119990201' },
+      paymentMethodId: 'cod',
+    }));
+    const { order } = await res.json();
+    assert.equal(stockOf('prod-normal'), before - 2);
+    for (const s of ['Packed', 'Shipped', 'Delivered'] as const) await updateOrderStatusInDb(order.id, s, 'owner@test.local');
+
+    const refunded = await updateOrderStatusInDb(order.id, 'Refunded', 'owner@test.local');
+    assert.equal(refunded.status, 'Refunded');
+    assert.equal(refunded.paymentStatus, 'Refunded');
+    assert.equal(refunded.total, order.total, 'order total not changed');
+    assert.equal(stockOf('prod-normal'), before, 'warehouse stock back');
+    assert.equal(stockOf('prod-normal', 'shop_stock'), shopBefore, 'shop stock untouched');
+    assert.equal(isRevenueOrderStatus(refunded.status), false);
+    const log = dbHandle.db.prepare("SELECT type, change_amount FROM inventory_logs WHERE reason LIKE ? ").get(`Refund Online Order #${order.id}%`) as any;
+    assert.equal(log?.type, 'REFUND_RESTOCK');
+    assert.equal(Number(log?.change_amount), 2);
+
+    // Refunding twice is refused and never restocks again; nor can it be cancelled afterwards
+    await assert.rejects(() => updateOrderStatusInDb(order.id, 'Refunded', 'owner@test.local'), /already been refunded/);
+    await assert.rejects(() => updateOrderStatusInDb(order.id, 'Cancelled', 'owner@test.local'));
+    assert.equal(stockOf('prod-normal'), before, 'still restocked only once');
+  });
+
+  it('#34 refund of an online backorder only returns the fulfilled quantity', async () => {
+    const before = stockOf('prod-oos');
+    const res = await postOrders(req('/api/orders', {
+      items: [{ productId: 'prod-oos', quantity: 2 }],
+      customer: { firstName: 'Backorder', phone: '03119990202' },
+      paymentMethodId: 'cod',
+    }));
+    const { order } = await res.json();
+    for (const s of ['Packed', 'Shipped', 'Delivered', 'Refunded'] as const) await updateOrderStatusInDb(order.id, s, 'owner@test.local');
+    assert.equal(stockOf('prod-oos'), before, 'nothing was taken from stock, nothing comes back');
+  });
+
+  it('#35 refund of a POS sale restocks shop stock (not warehouse), once', async () => {
+    const shopBefore = stockOf('prod-cable', 'shop_stock');
+    const whBefore = stockOf('prod-cable');
+    const r = await createPosSaleInDb({
+      items: [{ productId: 'prod-cable', quantity: 1 }],
+      paymentMethod: 'Cash', amountPaid: 800,
+      cashierName: 'Cashier', cashierEmail: 'cashier@test.local',
+    } as any);
+    assert.equal(r.success, true, (r as any).error);
+    assert.equal(stockOf('prod-cable', 'shop_stock'), shopBefore - 1);
+    const refunded = await updateOrderStatusInDb(r.order!.id, 'Refunded', 'owner@test.local');
+    assert.equal(refunded.status, 'Refunded');
+    assert.equal(stockOf('prod-cable', 'shop_stock'), shopBefore);
+    assert.equal(stockOf('prod-cable'), whBefore, 'warehouse untouched');
+    await assert.rejects(() => updateOrderStatusInDb(r.order!.id, 'Refunded', 'owner@test.local'));
+    assert.equal(stockOf('prod-cable', 'shop_stock'), shopBefore);
+  });
+
+  it('#36 a cancelled order cannot be refunded (no second restock)', async () => {
+    const before = stockOf('prod-normal');
+    const res = await postOrders(req('/api/orders', {
+      items: [{ productId: 'prod-normal', quantity: 1 }],
+      customer: { firstName: 'CancelRefund', phone: '03119990203' },
+      paymentMethodId: 'cod',
+    }));
+    const { order } = await res.json();
+    await updateOrderStatusInDb(order.id, 'Cancelled', 'owner@test.local');
+    assert.equal(stockOf('prod-normal'), before);
+    await assert.rejects(() => updateOrderStatusInDb(order.id, 'Refunded', 'owner@test.local'));
+    assert.equal(stockOf('prod-normal'), before);
   });
 });

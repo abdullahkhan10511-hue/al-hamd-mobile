@@ -1,5 +1,6 @@
 import { Product, ProductModelVariant } from '@/types';
 import { CustomerType } from '@/types/admin';
+import { resolveTierUnitPrice } from '@/lib/billing/tierPrice';
 
 /**
  * Determines whether a given customer record or session object has active WHOLESALE authorization.
@@ -79,47 +80,19 @@ export function getProductEffectivePrice(
 ): number {
   if (!product) return 0;
   const tier = resolveCustomerTier(customerOrTier);
-  const isSuperWholesale = tier === 'SUPER_WHOLESALE';
-  const isWholesale = tier === 'WHOLESALE';
-
-  if (isSuperWholesale) {
-    if (
-      product.superWholesalePrice !== undefined &&
-      product.superWholesalePrice !== null &&
-      !isNaN(Number(product.superWholesalePrice)) &&
-      Number(product.superWholesalePrice) > 0
-    ) {
-      return Number(product.superWholesalePrice);
-    }
-    // Safe fallback to wholesale price if super wholesale not configured
-    if (
-      product.wholesalePrice !== undefined &&
-      product.wholesalePrice !== null &&
-      !isNaN(Number(product.wholesalePrice)) &&
-      Number(product.wholesalePrice) > 0
-    ) {
-      return Number(product.wholesalePrice);
-    }
-    return Number(product.price) || 0;
-  }
-
-  if (isWholesale) {
-    if (
-      product.wholesalePrice !== undefined &&
-      product.wholesalePrice !== null &&
-      !isNaN(Number(product.wholesalePrice)) &&
-      Number(product.wholesalePrice) > 0
-    ) {
-      return Number(product.wholesalePrice);
-    }
-    return Number(product.price) || 0;
-  }
-
-  return Number(product.price) || 0;
+  if (tier !== 'WHOLESALE' && tier !== 'SUPER_WHOLESALE') return Number(product.price) || 0;
+  // Same rule as the billed price (owner decision #13, lib/billing/tierPrice.ts)
+  return resolveTierUnitPrice(tier, {
+    retail: Number(product.price) || 0,
+    productWholesale: product.wholesalePrice,
+    productSuperWholesale: product.superWholesalePrice,
+  });
 }
 
 /**
- * Calculates the exact price applicable for a model variant according to the authenticated customer type.
+ * Price of a model variant for the customer type (owner decision #13):
+ * model wholesale price → product wholesale price → retail (model price, else product price).
+ * Retail customers keep paying the model's own price, unchanged.
  */
 export function getModelEffectivePrice(
   product: Product,
@@ -128,84 +101,15 @@ export function getModelEffectivePrice(
 ): number {
   if (!model) return getProductEffectivePrice(product, customerOrTier);
   const tier = resolveCustomerTier(customerOrTier);
-  const isSuperWholesale = tier === 'SUPER_WHOLESALE';
-  const isWholesale = tier === 'WHOLESALE';
-
-  if (isSuperWholesale) {
-    // 1. Explicit model-specific super wholesale price
-    if (
-      model.superWholesalePrice !== undefined &&
-      model.superWholesalePrice !== null &&
-      !isNaN(Number(model.superWholesalePrice)) &&
-      Number(model.superWholesalePrice) > 0
-    ) {
-      return Number(model.superWholesalePrice);
-    }
-
-    // 2. Safe fallback to explicit model-specific wholesale price
-    if (
-      model.wholesalePrice !== undefined &&
-      model.wholesalePrice !== null &&
-      !isNaN(Number(model.wholesalePrice)) &&
-      Number(model.wholesalePrice) > 0
-    ) {
-      return Number(model.wholesalePrice);
-    }
-
-    // 3. Proportionate super wholesale discount based on parent product if set
-    if (
-      product.superWholesalePrice !== undefined &&
-      product.superWholesalePrice !== null &&
-      product.price &&
-      product.price > 0 &&
-      Number(product.superWholesalePrice) > 0 &&
-      Number(product.superWholesalePrice) < product.price
-    ) {
-      const discountRatio = Number(product.superWholesalePrice) / product.price;
-      return Math.round(Number(model.price) * discountRatio);
-    }
-
-    // 4. Safe fallback to proportionate wholesale discount based on parent product
-    if (
-      product.wholesalePrice !== undefined &&
-      product.wholesalePrice !== null &&
-      product.price &&
-      product.price > 0 &&
-      Number(product.wholesalePrice) > 0 &&
-      Number(product.wholesalePrice) < product.price
-    ) {
-      const discountRatio = Number(product.wholesalePrice) / product.price;
-      return Math.round(Number(model.price) * discountRatio);
-    }
-
-    return Number(model.price) || 0;
-  }
-
-  if (isWholesale) {
-    // 1. Explicit model-specific wholesale price
-    if (
-      model.wholesalePrice !== undefined &&
-      model.wholesalePrice !== null &&
-      !isNaN(Number(model.wholesalePrice)) &&
-      Number(model.wholesalePrice) > 0
-    ) {
-      return Number(model.wholesalePrice);
-    }
-    // 2. Proportionate wholesale discount based on parent product if set
-    if (
-      product.wholesalePrice !== undefined &&
-      product.wholesalePrice !== null &&
-      product.price &&
-      product.price > 0 &&
-      Number(product.wholesalePrice) > 0 &&
-      Number(product.wholesalePrice) < product.price
-    ) {
-      const discountRatio = Number(product.wholesalePrice) / product.price;
-      return Math.round(Number(model.price) * discountRatio);
-    }
-  }
-
-  return Number(model.price) || 0;
+  if (tier !== 'WHOLESALE' && tier !== 'SUPER_WHOLESALE') return Number(model.price) || 0;
+  const retail = Number(model.price) > 0 ? Number(model.price) : Number(product?.price) || 0;
+  return resolveTierUnitPrice(tier, {
+    retail,
+    productWholesale: product?.wholesalePrice,
+    productSuperWholesale: product?.superWholesalePrice,
+    modelWholesale: model.wholesalePrice,
+    modelSuperWholesale: model.superWholesalePrice,
+  });
 }
 
 /**

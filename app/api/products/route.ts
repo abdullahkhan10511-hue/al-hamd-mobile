@@ -109,6 +109,9 @@ export async function GET(request: NextRequest) {
                   id: m.id,
                   name: m.name,
                   price: m.price,
+                  // already removed by sanitizeProductsForPublic unless the customer is (super) wholesale
+                  ...(m.wholesalePrice !== undefined ? { wholesalePrice: m.wholesalePrice } : {}),
+                  ...(m.superWholesalePrice !== undefined ? { superWholesalePrice: m.superWholesalePrice } : {}),
                   inStock: Boolean(m.inStock),
                   isActive: m.isActive,
                 })),

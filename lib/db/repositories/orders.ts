@@ -1035,6 +1035,10 @@ export async function updateOrderStatusInDb(
     throw new Error(`Invalid status transition from "${existing.status}" to "${status}".`);
   }
 
+  if (status === 'Refunded' && existing.status === 'Refunded') {
+    throw new OrderWorkflowError(`Order #${existing.id} has already been refunded.`, 409);
+  }
+
   if (existing.status === status) {
     return existing;
   }
@@ -1042,6 +1046,12 @@ export async function updateOrderStatusInDb(
   // Cancelling via status update must restore stock atomically exactly once
   if (status === 'Cancelled') {
     return voidOrderInDb(id, adminEmail, 'Cancelled via admin status update');
+  }
+  // Owner decision #15: a refund puts the stock back once, same rules as cancel/void
+  if (status === 'Refunded') {
+    const refunded = await voidOrderInDb(id, adminEmail, 'Refunded via admin status update', 'refund');
+    serverCache.invalidate('admin:dashboard');
+    return refunded;
   }
 
   await execute(
@@ -1098,11 +1108,20 @@ export async function updatePaymentStatusInDb(
   return (await getOrderByIdFromDb(id))!;
 }
 
+/**
+ * Cancel/void (default) or refund an order and put its stock back EXACTLY ONCE (owner decision #15):
+ * online → warehouse stock (fulfilled quantity only, never backordered units), POS → shop stock,
+ * deal bundles → their items' shop stock. An order that is already Cancelled or Refunded is refused,
+ * so stock can never come back twice. Order totals are never changed.
+ */
 export async function voidOrderInDb(
   id: string,
   voidedBy: string,
-  reason: string
+  reason: string,
+  mode: 'cancel' | 'refund' = 'cancel'
 ): Promise<Order> {
+  const finalStatus: OrderStatus = mode === 'refund' ? 'Refunded' : 'Cancelled';
+  const label = mode === 'refund' ? 'Refund' : 'Void';
   return withTransaction(async (conn) => {
     const [lockedRows] = await conn.query<OrderRow[]>(
       'SELECT * FROM orders WHERE id = ? OR invoice_number = ? LIMIT 1 FOR UPDATE',
@@ -1120,11 +1139,14 @@ export async function voidOrderInDb(
     if (existing.status === 'Cancelled') {
       throw new Error(`Order #${id} has already been cancelled / voided.`);
     }
+    if (existing.status === 'Refunded') {
+      throw new Error(`Order #${id} has already been refunded; its stock was already put back.`);
+    }
 
     await conn.execute(
       `UPDATE orders SET
-        status = 'Cancelled',
-        payment_status = 'Cancelled',
+        status = '${finalStatus}',
+        payment_status = '${finalStatus}',
         voided_by = ?,
         voided_at = NOW(),
         void_reason = ?,
@@ -1171,14 +1193,15 @@ export async function voidOrderInDb(
           await conn.execute(
             `INSERT INTO inventory_logs (
               id, product_id, product_name, sku, type, change_amount, previous_stock, new_stock, reason, admin_email, timestamp
-            ) VALUES (?, ?, ?, ?, 'DEAL_RESTOCK', ?, 0, 0, ?, ?, NOW())`,
+            ) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, NOW())`,
             [
               `inv-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
               dp.productId,
               `${dp.productName} [Shop Stock]`,
               `SKU-${dp.productId}`,
+              mode === 'refund' ? 'REFUND_RESTOCK' : 'DEAL_RESTOCK',
               restoreQty,
-              `Void Order #${id}: Restored ${restoreQty} unit(s) to shop stock for Deal "${item.dealName || item.productName}". Reason: ${reason}`,
+              `${label} Order #${id}: Restored ${restoreQty} unit(s) to shop stock for Deal "${item.dealName || item.productName}". Reason: ${reason}`,
               voidedBy,
             ]
           );
@@ -1211,14 +1234,15 @@ export async function voidOrderInDb(
         await conn.execute(
           `INSERT INTO inventory_logs (
             id, product_id, product_name, sku, type, change_amount, previous_stock, new_stock, reason, admin_email, timestamp
-          ) VALUES (?, ?, ?, ?, 'POS_RESTOCK', ?, 0, 0, ?, ?, NOW())`,
+          ) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, NOW())`,
           [
             `inv-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
             item.productId,
             `${item.productName}${item.selectedModel ? ` (${item.selectedModel})` : ''} [Shop Stock]`,
             item.sku,
+            mode === 'refund' ? 'REFUND_RESTOCK' : 'POS_RESTOCK',
             item.quantity,
-            `Void POS Sale #${id}: Restored ${item.quantity} unit(s) to shop stock. Reason: ${reason}`,
+            `${label} POS Sale #${id}: Restored ${item.quantity} unit(s) to shop stock. Reason: ${reason}`,
             voidedBy,
           ]
         );
@@ -1252,14 +1276,15 @@ export async function voidOrderInDb(
           await conn.execute(
             `INSERT INTO inventory_logs (
               id, product_id, product_name, sku, type, change_amount, previous_stock, new_stock, reason, admin_email, timestamp
-            ) VALUES (?, ?, ?, ?, 'RESTOCK', ?, 0, 0, ?, ?, NOW())`,
+            ) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, NOW())`,
             [
               `inv-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
               item.productId,
               `${item.productName}${item.selectedModel ? ` (${item.selectedModel})` : ''} [Warehouse Stock]`,
               item.sku,
+              mode === 'refund' ? 'REFUND_RESTOCK' : 'RESTOCK',
               restoreQty,
-              `Void Online Order #${id}: Restored ${restoreQty} unit(s) to warehouse stock. Reason: ${reason}`,
+              `${label} Online Order #${id}: Restored ${restoreQty} unit(s) to warehouse stock. Reason: ${reason}`,
               voidedBy,
             ]
           );
@@ -1273,9 +1298,9 @@ export async function voidOrderInDb(
       [
         `act-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
         voidedBy,
-        isPosOrder ? 'Voided POS Sale' : 'Voided Online Order',
+        mode === 'refund' ? (isPosOrder ? 'Refunded POS Sale' : 'Refunded Online Order') : isPosOrder ? 'Voided POS Sale' : 'Voided Online Order',
         id,
-        `Void Reason: ${reason}. Restocked ${existing.items.length} line items to ${isPosOrder ? 'Shop' : 'Warehouse'} inventory.`,
+        `${label} Reason: ${reason}. Restocked ${existing.items.length} line items to ${isPosOrder ? 'Shop' : 'Warehouse'} inventory.`,
       ]
     );
 
