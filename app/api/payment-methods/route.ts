@@ -3,6 +3,7 @@ import { readPersistentPaymentConfig, computeAllowedCustomerTypes } from '@/lib/
 import { getCustomerSession } from '@/lib/db/customerSession';
 import { getServerCustomerById } from '@/lib/db/customers-server';
 import { PaymentMethodConfig } from '@/types/admin';
+import { getMethodDetails } from '@/lib/payments/methodDetails';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -45,6 +46,7 @@ export async function GET(request: NextRequest) {
           enabled: true,
           description: m.description,
           instructions: m.instructions,
+          details: getMethodDetails(m),
           badgeText: m.badgeText,
           displayOrder: m.displayOrder,
           requiresReference: m.requiresReference,

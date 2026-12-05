@@ -142,6 +142,8 @@ export interface PaymentMethodConfig {
   enabled: boolean;
   description: string;
   instructions: string;
+  /** Simple plain-text details shown under the method at checkout (account, number, steps). Max 2,000 chars. */
+  details?: string;
   merchantName?: string;
   merchantIdentifier?: string;
   displayOrder: number;

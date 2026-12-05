@@ -39,6 +39,7 @@ import {
   seedPaymentSecuritySettings,
 } from '@/lib/db/paymentMethods';
 import { useAdminAuth } from '@/context/AdminAuthContext';
+import { getMethodDetails, METHOD_DETAILS_MAX } from '@/lib/payments/methodDetails';
 
 type TabKey = 'global' | 'cod' | 'card' | 'easypaisa' | 'jazzcash' | 'preview';
 
@@ -291,6 +292,11 @@ export default function AdminPaymentContentManagementPage() {
 
   const selectedMethodForTab = draftMethods.find((m) => m.id === activeTab);
 
+  // Open on the first payment method (simple form); global notices live under "Advanced settings"
+  useEffect(() => {
+    if (activeTab === 'global' && draftMethods.length > 0) setActiveTab(draftMethods[0].id as TabKey);
+  }, [activeTab, draftMethods]);
+
   if (isLoading) {
     return (
       <div className="p-8 flex items-center justify-center min-h-[400px]">
@@ -393,19 +399,6 @@ export default function AdminPaymentContentManagementPage() {
 
       {/* Navigation Tabs */}
       <div className="flex items-center gap-1.5 p-1.5 bg-neutral-100/80 rounded-2xl border border-neutral-200 overflow-x-auto scrollbar-none">
-        <button
-          type="button"
-          onClick={() => setActiveTab('global')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            activeTab === 'global'
-              ? 'bg-white text-neutral-950 shadow-xs'
-              : 'text-neutral-600 hover:text-neutral-950 hover:bg-white/50'
-          }`}
-        >
-          <Sliders className="w-3.5 h-3.5" />
-          Global Content & Notices
-        </button>
-
         {draftMethods.map((m) => {
           const isActive = activeTab === m.id;
           return (
@@ -445,282 +438,115 @@ export default function AdminPaymentContentManagementPage() {
         </button>
       </div>
 
-      {/* TAB CONTENT: GLOBAL CONTENT & NOTICES */}
-      {activeTab === 'global' && (
-        <div className="space-y-6">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-neutral-200/80 shadow-xs space-y-6">
-            <div className="border-b border-neutral-100 pb-4">
-              <h2 className="text-base font-bold text-neutral-950">Global Checkout Header & Text</h2>
-              <p className="text-xs text-neutral-500 mt-0.5">
-                These texts appear prominently at Section 4 of the customer checkout page.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-neutral-800 mb-1.5">
-                  Section Heading
-                </label>
-                <input
-                  type="text"
-                  value={draftSecurity.sectionHeading || ''}
-                  onChange={(e) =>
-                    setDraftSecurity((prev) => ({ ...prev, sectionHeading: e.target.value }))
-                  }
-                  placeholder="e.g. 4. Choose Payment Method"
-                  className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs sm:text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-950 focus:bg-white"
-                />
-                <p className="text-[11px] text-neutral-500 mt-1">Default: 4. Choose Payment Method</p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-neutral-800 mb-1.5">
-                  Security / Subheading Text
-                </label>
-                <input
-                  type="text"
-                  value={draftSecurity.securitySubheading || ''}
-                  onChange={(e) =>
-                    setDraftSecurity((prev) => ({ ...prev, securitySubheading: e.target.value }))
-                  }
-                  placeholder="e.g. 100% Secure Checkout"
-                  className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs sm:text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-950 focus:bg-white"
-                />
-                <p className="text-[11px] text-neutral-500 mt-1">Badge text shown next to the security shield icon.</p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-neutral-800 mb-1.5" htmlFor="auto-cancel-hours">
-                  Auto-cancel unverified payments after X hours
-                </label>
-                <input
-                  id="auto-cancel-hours"
-                  type="number"
-                  min={0}
-                  max={720}
-                  step={1}
-                  value={draftSecurity.autoCancelUnverifiedHours ?? 0}
-                  onChange={(e) => {
-                    const n = Math.max(0, Math.min(720, Math.floor(Number(e.target.value) || 0)));
-                    setDraftSecurity((prev) => ({ ...prev, autoCancelUnverifiedHours: n }));
-                  }}
-                  className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs sm:text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-950 focus:bg-white"
-                />
-                <p className="text-[11px] text-neutral-500 mt-1">
-                  0 = OFF (default). Online-payment orders still not verified after this many hours are cancelled and their stock is put back.
-                </p>
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-neutral-800 mb-1.5">
-                  General Payment Instructions (Banner above methods)
-                </label>
-                <textarea
-                  rows={2}
-                  value={draftSecurity.generalInstructions || ''}
-                  onChange={(e) =>
-                    setDraftSecurity((prev) => ({ ...prev, generalInstructions: e.target.value }))
-                  }
-                  placeholder="e.g. Select your preferred payment method below. All transactions are monitored and encrypted."
-                  className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs sm:text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-950 focus:bg-white"
-                />
-                <p className="text-[11px] text-neutral-500 mt-1">
-                  Optional introductory note shown directly under the payment method section heading.
-                </p>
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-neutral-800 mb-1.5 flex items-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5 text-neutral-700" />
-                  Anti-Scam & Anti-Fraud Security Notice
-                </label>
-                <textarea
-                  rows={3}
-                  value={draftSecurity.securityNotice}
-                  onChange={(e) =>
-                    setDraftSecurity((prev) => ({ ...prev, securityNotice: e.target.value }))
-                  }
-                  placeholder="Enter official store anti-scam warning..."
-                  className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs sm:text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-950 focus:bg-white leading-relaxed"
-                />
-                <p className="text-[11px] text-neutral-500 mt-1">
-                  Reassures customers to only pay via official store channels and never disclose passwords/PINs.
-                </p>
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-neutral-800 mb-1.5 flex items-center gap-1.5">
-                  <Info className="w-3.5 h-3.5 text-neutral-700" />
-                  Order Processing Hold Message (Wallet Verification)
-                </label>
-                <textarea
-                  rows={2}
-                  value={draftSecurity.processingMessage}
-                  onChange={(e) =>
-                    setDraftSecurity((prev) => ({ ...prev, processingMessage: e.target.value }))
-                  }
-                  placeholder="Orders paid via Easypaisa or JazzCash are placed on hold..."
-                  className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs sm:text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-950 focus:bg-white leading-relaxed"
-                />
-                <p className="text-[11px] text-neutral-500 mt-1">
-                  Explains the &ldquo;Awaiting Verification&rdquo; process to customers submitting Transaction IDs.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Custom Informational Blocks Manager */}
-          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-neutral-200/80 shadow-xs space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-neutral-100 pb-4">
-              <div>
-                <h2 className="text-base font-bold text-neutral-950">Additional Notices & Informational Blocks</h2>
-                <p className="text-xs text-neutral-500 mt-0.5">
-                  Add, reorder, or toggle custom informational badges (e.g. tamper-proof parcel guarantee, bank gateway updates).
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingBlock({
-                    id: `block-${Date.now()}`,
-                    title: '',
-                    content: '',
-                    type: 'info',
-                    enabled: true,
-                    displayOrder: (draftSecurity.customInfoBlocks?.length || 0) + 1,
-                  });
-                  setIsBlockModalOpen(true);
-                }}
-                className="px-3.5 py-2 rounded-xl bg-neutral-950 text-white hover:bg-neutral-800 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Add Informational Block
-              </button>
-            </div>
-
-            {(!draftSecurity.customInfoBlocks || draftSecurity.customInfoBlocks.length === 0) ? (
-              <div className="p-8 text-center rounded-2xl bg-neutral-50 border border-dashed border-neutral-300 text-neutral-500 text-xs">
-                No custom informational blocks configured. Click &ldquo;Add Informational Block&rdquo; to create one.
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {draftSecurity.customInfoBlocks
-                  .slice()
-                  .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0))
-                  .map((block, idx) => {
-                    return (
-                      <div
-                        key={block.id}
-                        className={`p-4 rounded-2xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-                          block.enabled
-                            ? 'bg-white border-neutral-200 shadow-2xs'
-                            : 'bg-neutral-50/70 border-neutral-200/60 opacity-60'
-                        }`}
-                      >
-                        <div className="flex items-start gap-3">
-                          <div
-                            className={`p-2 rounded-xl mt-0.5 shrink-0 ${
-                              block.type === 'warning'
-                                ? 'bg-amber-100 text-amber-800'
-                                : block.type === 'security'
-                                ? 'bg-blue-100 text-blue-800'
-                                : block.type === 'tip'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-neutral-100 text-neutral-800'
-                            }`}
-                          >
-                            {block.type === 'warning' ? (
-                              <AlertTriangle className="w-4 h-4" />
-                            ) : block.type === 'security' ? (
-                              <ShieldCheck className="w-4 h-4" />
-                            ) : (
-                              <Info className="w-4 h-4" />
-                            )}
-                          </div>
-
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold text-neutral-950">{block.title}</span>
-                              <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-600 font-semibold">
-                                {block.type || 'info'}
-                              </span>
-                              {!block.enabled && (
-                                <span className="text-[10px] font-semibold text-neutral-400 italic">
-                                  Disabled
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-xs text-neutral-600 mt-1 whitespace-pre-line leading-relaxed">
-                              {block.content}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
-                          <button
-                            type="button"
-                            onClick={() => handleReorderBlock(idx, 'up')}
-                            disabled={idx === 0}
-                            className="p-1.5 rounded-lg border border-neutral-200 text-neutral-600 hover:bg-neutral-100 disabled:opacity-30 cursor-pointer"
-                            title="Move Up"
-                          >
-                            <ArrowUp className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleReorderBlock(idx, 'down')}
-                            disabled={idx === (draftSecurity.customInfoBlocks?.length || 0) - 1}
-                            className="p-1.5 rounded-lg border border-neutral-200 text-neutral-600 hover:bg-neutral-100 disabled:opacity-30 cursor-pointer"
-                            title="Move Down"
-                          >
-                            <ArrowDown className="w-3.5 h-3.5" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleToggleBlock(block.id)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
-                              block.enabled
-                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                                : 'bg-neutral-100 text-neutral-600 border-neutral-200 hover:bg-neutral-200'
-                            }`}
-                          >
-                            {block.enabled ? 'Active' : 'Disabled'}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingBlock({ ...block });
-                              setIsBlockModalOpen(true);
-                            }}
-                            className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-neutral-200 bg-white text-neutral-800 hover:bg-neutral-50 cursor-pointer"
-                          >
-                            Edit
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteBlock(block.id)}
-                            className="p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 cursor-pointer"
-                            title="Delete Block"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
       {/* TAB CONTENT: SPECIFIC PAYMENT METHOD EDITOR */}
       {selectedMethodForTab && activeTab !== 'global' && activeTab !== 'preview' && (
         <div className="space-y-6">
+          {/* SIMPLE FORM: the only fields most owners need */}
+          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-neutral-200/80 shadow-xs space-y-5" data-testid="simple-method-form">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h2 className="text-lg font-bold text-neutral-950 flex items-center gap-2">
+                {renderMethodIcon(selectedMethodForTab.id, 'w-5 h-5')}
+                {selectedMethodForTab.name}
+              </h2>
+              <label className="inline-flex items-center gap-2.5 cursor-pointer select-none text-xs font-bold text-neutral-800">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={selectedMethodForTab.enabled}
+                  onChange={() => requestToggleMethod(selectedMethodForTab)}
+                  className="w-4 h-4 rounded text-neutral-950 focus:ring-neutral-950 border-neutral-300"
+                />
+                Show at checkout
+              </label>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-neutral-900 mb-1.5" htmlFor="pm-name">Name</label>
+              <input
+                id="pm-name"
+                type="text"
+                maxLength={80}
+                value={selectedMethodForTab.name}
+                onChange={(e) => updateDraftMethod(selectedMethodForTab.id, { name: e.target.value })}
+                className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-950 focus:bg-white"
+              />
+            </div>
+
+            <fieldset>
+              <legend className="block text-xs font-bold text-neutral-900 mb-2">Who can use it</legend>
+              <div className="flex flex-wrap gap-5">
+                {(
+                  [
+                    { id: 'RETAIL', label: 'Retail' },
+                    { id: 'WHOLESALE', label: 'Wholesale' },
+                    { id: 'SUPER_WHOLESALE', label: 'Super wholesale' },
+                  ] as const
+                ).map((tier) => {
+                  const current: ('RETAIL' | 'WHOLESALE' | 'SUPER_WHOLESALE')[] =
+                    selectedMethodForTab.allowedCustomerTypes && selectedMethodForTab.allowedCustomerTypes.length > 0
+                      ? selectedMethodForTab.allowedCustomerTypes
+                      : selectedMethodForTab.type === 'cod'
+                        ? ['RETAIL']
+                        : ['RETAIL', 'WHOLESALE', 'SUPER_WHOLESALE'];
+                  const checked = current.includes(tier.id);
+                  return (
+                    <label key={tier.id} className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-neutral-800 select-none">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          const next = e.target.checked
+                            ? Array.from(new Set([...current, tier.id]))
+                            : current.filter((t) => t !== tier.id);
+                          if (next.length === 0) {
+                            showToast('At least one customer type must be able to use this method.', true);
+                            return;
+                          }
+                          updateDraftMethod(selectedMethodForTab.id, { allowedCustomerTypes: next });
+                        }}
+                        className="w-4 h-4 rounded text-neutral-950 focus:ring-neutral-950 border-neutral-300"
+                      />
+                      {tier.label}
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+
+            <div>
+              <label className="block text-xs font-bold text-neutral-900 mb-1.5" htmlFor="pm-details">Details</label>
+              <textarea
+                id="pm-details"
+                rows={6}
+                maxLength={METHOD_DETAILS_MAX}
+                value={selectedMethodForTab.details ?? getMethodDetails(selectedMethodForTab)}
+                onChange={(e) => updateDraftMethod(selectedMethodForTab.id, { details: e.target.value })}
+                placeholder={'e.g.\nAccount name: Al-Hamd Mobile\nNumber: 0300-1234567\nSend the full amount, then upload the screenshot.'}
+                className="w-full px-4 py-3 bg-neutral-50 border border-neutral-200 rounded-xl text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-950 focus:bg-white leading-relaxed whitespace-pre-wrap"
+              />
+              <p className="text-[11px] text-neutral-500 mt-1 flex justify-between gap-2">
+                <span>Shown to customers under this method at checkout. Plain text; line breaks are kept.</span>
+                <span className="font-mono">{(selectedMethodForTab.details ?? getMethodDetails(selectedMethodForTab)).length}/{METHOD_DETAILS_MAX}</span>
+              </p>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handleSaveAll}
+                disabled={isSaving || !canEdit || !hasUnsavedChanges}
+                className="px-5 py-2.5 bg-neutral-950 hover:bg-neutral-800 text-white rounded-xl text-xs font-bold disabled:opacity-50 cursor-pointer"
+              >
+                {isSaving ? 'Saving…' : 'Save'}
+              </button>
+            </div>
+          </div>
+
+          <details className="bg-white rounded-3xl border border-neutral-200/80 shadow-xs" data-testid="advanced-method">
+            <summary className="cursor-pointer select-none px-6 py-4 text-sm font-bold text-neutral-800 flex items-center gap-2">
+              <Sliders className="w-4 h-4" /> Advanced settings – {selectedMethodForTab.name}
+            </summary>
+            <div className="p-2 sm:p-4 pt-0">
           {/* Method Header & Status Card */}
           <div className="bg-white rounded-3xl p-6 sm:p-8 border border-neutral-200/80 shadow-xs space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-neutral-100 pb-5">
@@ -830,57 +656,6 @@ export default function AdminPaymentContentManagementPage() {
                       className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs sm:text-sm font-mono text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-950 focus:bg-white"
                     />
                     <p className="text-[11px] text-neutral-500 mt-1">Short badge displayed in the radio card.</p>
-                  </div>
-
-                  {/* Available for customer tiers */}
-                  <div className="sm:col-span-3 p-4 rounded-xl bg-neutral-50 border border-neutral-200">
-                    <label className="block text-xs font-bold text-neutral-900 mb-1">
-                      Available for *
-                    </label>
-                    <p className="text-[11px] text-neutral-500 mb-3">
-                      Select which customer tiers can use this payment method at checkout. At least one must be selected.
-                    </p>
-                    <div className="flex flex-wrap gap-4 sm:gap-6">
-                      {(
-                        [
-                          { id: 'RETAIL', label: 'Retail' },
-                          { id: 'WHOLESALE', label: 'Wholesale' },
-                          { id: 'SUPER_WHOLESALE', label: 'Super Wholesale' },
-                        ] as const
-                      ).map((tier) => {
-                        const currentAllowed =
-                          selectedMethodForTab.allowedCustomerTypes ||
-                          (selectedMethodForTab.type === 'cod' ? ['RETAIL'] : ['WHOLESALE', 'SUPER_WHOLESALE']);
-                        const isChecked = currentAllowed.includes(tier.id);
-
-                        return (
-                          <label
-                            key={tier.id}
-                            className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-neutral-800 hover:text-neutral-950 select-none"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={(e) => {
-                                let next: ('RETAIL' | 'WHOLESALE' | 'SUPER_WHOLESALE')[];
-                                if (e.target.checked) {
-                                  next = Array.from(new Set([...currentAllowed, tier.id]));
-                                } else {
-                                  next = currentAllowed.filter((t) => t !== tier.id);
-                                }
-                                if (next.length > 0) {
-                                  updateDraftMethod(selectedMethodForTab.id, {
-                                    allowedCustomerTypes: next,
-                                  });
-                                }
-                              }}
-                              className="w-4 h-4 rounded text-neutral-950 focus:ring-neutral-950 border-neutral-300"
-                            />
-                            <span>{tier.label}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
                   </div>
 
                   <div className="sm:col-span-3">
@@ -1202,7 +977,289 @@ export default function AdminPaymentContentManagementPage() {
               </div>
             </div>
           </div>
+            </div>
+          </details>
         </div>
+      )}
+
+      {/* ADVANCED: GLOBAL CONTENT & NOTICES (collapsed; values unchanged) */}
+      {selectedMethodForTab && activeTab !== 'preview' && (
+        <details className="group bg-white rounded-3xl border border-neutral-200/80 shadow-xs" data-testid="advanced-global">
+          <summary className="cursor-pointer select-none px-6 py-4 text-sm font-bold text-neutral-800 flex items-center gap-2">
+            <Sliders className="w-4 h-4" /> Advanced settings – notices for all payment methods
+          </summary>
+          <div className="p-4 sm:p-6 pt-0">
+        <div className="space-y-6">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-neutral-200/80 shadow-xs space-y-6">
+            <div className="border-b border-neutral-100 pb-4">
+              <h2 className="text-base font-bold text-neutral-950">Global Checkout Header & Text</h2>
+              <p className="text-xs text-neutral-500 mt-0.5">
+                These texts appear prominently at Section 4 of the customer checkout page.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-neutral-800 mb-1.5">
+                  Section Heading
+                </label>
+                <input
+                  type="text"
+                  value={draftSecurity.sectionHeading || ''}
+                  onChange={(e) =>
+                    setDraftSecurity((prev) => ({ ...prev, sectionHeading: e.target.value }))
+                  }
+                  placeholder="e.g. 4. Choose Payment Method"
+                  className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs sm:text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-950 focus:bg-white"
+                />
+                <p className="text-[11px] text-neutral-500 mt-1">Default: 4. Choose Payment Method</p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-neutral-800 mb-1.5">
+                  Security / Subheading Text
+                </label>
+                <input
+                  type="text"
+                  value={draftSecurity.securitySubheading || ''}
+                  onChange={(e) =>
+                    setDraftSecurity((prev) => ({ ...prev, securitySubheading: e.target.value }))
+                  }
+                  placeholder="e.g. 100% Secure Checkout"
+                  className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs sm:text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-950 focus:bg-white"
+                />
+                <p className="text-[11px] text-neutral-500 mt-1">Badge text shown next to the security shield icon.</p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-neutral-800 mb-1.5" htmlFor="auto-cancel-hours">
+                  Auto-cancel unverified payments after X hours
+                </label>
+                <input
+                  id="auto-cancel-hours"
+                  type="number"
+                  min={0}
+                  max={720}
+                  step={1}
+                  value={draftSecurity.autoCancelUnverifiedHours ?? 0}
+                  onChange={(e) => {
+                    const n = Math.max(0, Math.min(720, Math.floor(Number(e.target.value) || 0)));
+                    setDraftSecurity((prev) => ({ ...prev, autoCancelUnverifiedHours: n }));
+                  }}
+                  className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs sm:text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-950 focus:bg-white"
+                />
+                <p className="text-[11px] text-neutral-500 mt-1">
+                  0 = OFF (default). Online-payment orders still not verified after this many hours are cancelled and their stock is put back.
+                </p>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-neutral-800 mb-1.5">
+                  General Payment Instructions (Banner above methods)
+                </label>
+                <textarea
+                  rows={2}
+                  value={draftSecurity.generalInstructions || ''}
+                  onChange={(e) =>
+                    setDraftSecurity((prev) => ({ ...prev, generalInstructions: e.target.value }))
+                  }
+                  placeholder="e.g. Select your preferred payment method below. All transactions are monitored and encrypted."
+                  className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs sm:text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-950 focus:bg-white"
+                />
+                <p className="text-[11px] text-neutral-500 mt-1">
+                  Optional introductory note shown directly under the payment method section heading.
+                </p>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-neutral-800 mb-1.5 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-neutral-700" />
+                  Anti-Scam & Anti-Fraud Security Notice
+                </label>
+                <textarea
+                  rows={3}
+                  value={draftSecurity.securityNotice}
+                  onChange={(e) =>
+                    setDraftSecurity((prev) => ({ ...prev, securityNotice: e.target.value }))
+                  }
+                  placeholder="Enter official store anti-scam warning..."
+                  className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs sm:text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-950 focus:bg-white leading-relaxed"
+                />
+                <p className="text-[11px] text-neutral-500 mt-1">
+                  Reassures customers to only pay via official store channels and never disclose passwords/PINs.
+                </p>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-neutral-800 mb-1.5 flex items-center gap-1.5">
+                  <Info className="w-3.5 h-3.5 text-neutral-700" />
+                  Order Processing Hold Message (Wallet Verification)
+                </label>
+                <textarea
+                  rows={2}
+                  value={draftSecurity.processingMessage}
+                  onChange={(e) =>
+                    setDraftSecurity((prev) => ({ ...prev, processingMessage: e.target.value }))
+                  }
+                  placeholder="Orders paid via Easypaisa or JazzCash are placed on hold..."
+                  className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs sm:text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-950 focus:bg-white leading-relaxed"
+                />
+                <p className="text-[11px] text-neutral-500 mt-1">
+                  Explains the &ldquo;Awaiting Verification&rdquo; process to customers submitting Transaction IDs.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Custom Informational Blocks Manager */}
+          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-neutral-200/80 shadow-xs space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-neutral-100 pb-4">
+              <div>
+                <h2 className="text-base font-bold text-neutral-950">Additional Notices & Informational Blocks</h2>
+                <p className="text-xs text-neutral-500 mt-0.5">
+                  Add, reorder, or toggle custom informational badges (e.g. tamper-proof parcel guarantee, bank gateway updates).
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingBlock({
+                    id: `block-${Date.now()}`,
+                    title: '',
+                    content: '',
+                    type: 'info',
+                    enabled: true,
+                    displayOrder: (draftSecurity.customInfoBlocks?.length || 0) + 1,
+                  });
+                  setIsBlockModalOpen(true);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-neutral-950 text-white hover:bg-neutral-800 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Informational Block
+              </button>
+            </div>
+
+            {(!draftSecurity.customInfoBlocks || draftSecurity.customInfoBlocks.length === 0) ? (
+              <div className="p-8 text-center rounded-2xl bg-neutral-50 border border-dashed border-neutral-300 text-neutral-500 text-xs">
+                No custom informational blocks configured. Click &ldquo;Add Informational Block&rdquo; to create one.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {draftSecurity.customInfoBlocks
+                  .slice()
+                  .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0))
+                  .map((block, idx) => {
+                    return (
+                      <div
+                        key={block.id}
+                        className={`p-4 rounded-2xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                          block.enabled
+                            ? 'bg-white border-neutral-200 shadow-2xs'
+                            : 'bg-neutral-50/70 border-neutral-200/60 opacity-60'
+                        }`}
+                      >
+                        <div className="flex items-start gap-3">
+                          <div
+                            className={`p-2 rounded-xl mt-0.5 shrink-0 ${
+                              block.type === 'warning'
+                                ? 'bg-amber-100 text-amber-800'
+                                : block.type === 'security'
+                                ? 'bg-blue-100 text-blue-800'
+                                : block.type === 'tip'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-neutral-100 text-neutral-800'
+                            }`}
+                          >
+                            {block.type === 'warning' ? (
+                              <AlertTriangle className="w-4 h-4" />
+                            ) : block.type === 'security' ? (
+                              <ShieldCheck className="w-4 h-4" />
+                            ) : (
+                              <Info className="w-4 h-4" />
+                            )}
+                          </div>
+
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-bold text-neutral-950">{block.title}</span>
+                              <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-600 font-semibold">
+                                {block.type || 'info'}
+                              </span>
+                              {!block.enabled && (
+                                <span className="text-[10px] font-semibold text-neutral-400 italic">
+                                  Disabled
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-neutral-600 mt-1 whitespace-pre-line leading-relaxed">
+                              {block.content}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                          <button
+                            type="button"
+                            onClick={() => handleReorderBlock(idx, 'up')}
+                            disabled={idx === 0}
+                            className="p-1.5 rounded-lg border border-neutral-200 text-neutral-600 hover:bg-neutral-100 disabled:opacity-30 cursor-pointer"
+                            title="Move Up"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleReorderBlock(idx, 'down')}
+                            disabled={idx === (draftSecurity.customInfoBlocks?.length || 0) - 1}
+                            className="p-1.5 rounded-lg border border-neutral-200 text-neutral-600 hover:bg-neutral-100 disabled:opacity-30 cursor-pointer"
+                            title="Move Down"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleToggleBlock(block.id)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                              block.enabled
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                                : 'bg-neutral-100 text-neutral-600 border-neutral-200 hover:bg-neutral-200'
+                            }`}
+                          >
+                            {block.enabled ? 'Active' : 'Disabled'}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingBlock({ ...block });
+                              setIsBlockModalOpen(true);
+                            }}
+                            className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-neutral-200 bg-white text-neutral-800 hover:bg-neutral-50 cursor-pointer"
+                          >
+                            Edit
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteBlock(block.id)}
+                            className="p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 cursor-pointer"
+                            title="Delete Block"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
+          </div>
+        </div>
+          </div>
+        </details>
       )}
 
       {/* TAB CONTENT: LIVE CHECKOUT PREVIEW */}

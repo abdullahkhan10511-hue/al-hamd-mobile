@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { requireAdmin } from '@/lib/db/requireAdmin';
+import { METHOD_DETAILS_MAX } from '@/lib/payments/methodDetails';
 import {
   readPersistentPaymentConfig,
   writePersistentPaymentConfig,
@@ -47,6 +48,25 @@ export async function POST(request: NextRequest) {
             { success: false, error: 'Invalid payment method payload.' },
             { status: 400 }
           );
+        }
+
+        if (m.name !== undefined && (typeof m.name !== 'string' || !m.name.trim() || m.name.length > 80)) {
+          return NextResponse.json(
+            { success: false, error: 'Every payment method needs a name (max 80 characters).' },
+            { status: 400 }
+          );
+        }
+        if (m.details !== undefined) {
+          if (typeof m.details !== 'string') {
+            return NextResponse.json({ success: false, error: 'Details must be plain text.' }, { status: 400 });
+          }
+          // Line endings count as one character (Windows \r\n is stored as \n)
+          if (m.details.replace(/\r\n?/g, '\n').trim().length > METHOD_DETAILS_MAX) {
+            return NextResponse.json(
+              { success: false, error: `Details for "${m.name || m.id}" are too long (max ${METHOD_DETAILS_MAX} characters).` },
+              { status: 400 }
+            );
+          }
         }
 
         // Validate allowedCustomerTypes if provided

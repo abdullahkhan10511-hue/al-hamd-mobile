@@ -2,6 +2,7 @@ import 'server-only';
 import fs from 'fs';
 import { PaymentMethodConfig, PaymentSecuritySettings } from '@/types/admin';
 import { seedPaymentMethods, seedPaymentSecuritySettings } from './paymentMethods';
+import { getMethodDetails, sanitizeMethodDetails } from '@/lib/payments/methodDetails';
 import { getDataDir, getDataFilePath, writeAtomicJsonFile } from '@/lib/storage/dataDir';
 
 function getPaymentMethodsFile(): string {
@@ -36,6 +37,27 @@ export function computeAllowedCustomerTypes(method: Pick<PaymentMethodConfig, 't
 }
 
 /** autoCancelUnverifiedHours: whole hours 0–720, 0 = OFF. */
+/**
+ * Saved methods are merged field-by-field over what is already stored (matched by the internal id),
+ * so a save from the simple form never wipes an "Advanced" value, and methods not sent are kept.
+ * Details text is plain text, max 2,000 characters.
+ */
+function mergeMethods(current: PaymentMethodConfig[], incoming: PaymentMethodConfig[]): PaymentMethodConfig[] {
+  const byId = new Map(current.map((m) => [m.id, m]));
+  const result: PaymentMethodConfig[] = [];
+  const seen = new Set<string>();
+  for (const m of incoming) {
+    if (!m || typeof m !== 'object' || !m.id) continue;
+    const merged: PaymentMethodConfig = { ...(byId.get(m.id) || ({} as PaymentMethodConfig)), ...m, id: m.id };
+    if (merged.details !== undefined) merged.details = sanitizeMethodDetails(merged.details);
+    merged.allowedCustomerTypes = computeAllowedCustomerTypes(merged);
+    result.push(merged);
+    seen.add(m.id);
+  }
+  for (const m of current) if (!seen.has(m.id)) result.push(m);
+  return result;
+}
+
 function sanitizeSecurity<T extends { autoCancelUnverifiedHours?: number }>(sec: T): T {
   const n = Math.floor(Number(sec.autoCancelUnverifiedHours) || 0);
   return { ...sec, autoCancelUnverifiedHours: Math.max(0, Math.min(720, n)) };
@@ -54,6 +76,8 @@ export function readPersistentPaymentConfig(): PersistentPaymentConfig {
               const seed = seedPaymentMethods.find((s) => s.id === pm.id);
               const merged = seed ? { ...seed, ...pm } : pm;
               merged.allowedCustomerTypes = computeAllowedCustomerTypes(merged);
+              // No Details text yet: build it once from the older fields so nothing disappears
+              if (typeof merged.details !== 'string') merged.details = getMethodDetails(merged);
               return merged;
             })
           : seedPaymentMethods.map((m) => ({
@@ -97,10 +121,7 @@ export function writePersistentPaymentConfig(data: Partial<PersistentPaymentConf
   try {
     const current = readPersistentPaymentConfig();
     const updatedMethods = data.methods
-      ? data.methods.map((m) => ({
-          ...m,
-          allowedCustomerTypes: computeAllowedCustomerTypes(m),
-        })).sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0))
+      ? mergeMethods(current.methods, data.methods).sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0))
       : current.methods;
 
     const updated: PersistentPaymentConfig = {

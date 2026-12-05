@@ -30,6 +30,7 @@ import { formatPrice, getValidImageSrc } from '@/lib/utils';
 import { getProductEffectivePrice, getModelEffectivePrice } from '@/lib/wholesale';
 import { submitOrder, fetchOrderQuote, toQuoteItems, newIdempotencyKey, OrderQuote } from '@/lib/billing/checkoutClient';
 import { validatePaymentEvidence, PAYMENT_EVIDENCE_HINT } from '@/lib/orders/paymentEvidence';
+import PaymentMethodDetails from '@/components/checkout/PaymentMethodDetails';
 import { Order, PaymentMethodConfig, PaymentSecuritySettings, PaymentStatus } from '@/types/admin';
 import { CartItem } from '@/types';
 import {
@@ -1403,15 +1404,7 @@ function CheckoutContent() {
                             {renderMethodIcon(paymentMethods[0].id)}
                             <span className="text-xs font-bold text-neutral-950 truncate">{paymentMethods[0].name}</span>
                           </div>
-                          {paymentMethods[0].badgeText && (
-                            <span className="text-[9px] font-bold tracking-wider px-1.5 py-0.5 rounded bg-neutral-200/80 text-neutral-700 shrink-0 uppercase font-mono">
-                              {paymentMethods[0].badgeText}
-                            </span>
-                          )}
                         </div>
-                        <p className="text-[11px] text-neutral-500 leading-snug line-clamp-2">
-                          {paymentMethods[0].description}
-                        </p>
                       </div>
                     </div>
                   ) : (
@@ -1449,15 +1442,7 @@ function CheckoutContent() {
                                   {renderMethodIcon(m.id)}
                                   <span className="text-xs font-bold text-neutral-950 truncate">{m.name}</span>
                                 </div>
-                                {m.badgeText && (
-                                  <span className="text-[9px] font-bold tracking-wider px-1.5 py-0.5 rounded bg-neutral-200/80 text-neutral-700 shrink-0 uppercase font-mono">
-                                    {m.badgeText}
-                                  </span>
-                                )}
                               </div>
-                              <p className="text-[11px] text-neutral-500 leading-snug line-clamp-2">
-                                {m.description}
-                              </p>
                             </div>
                           </button>
                         );
@@ -1478,7 +1463,7 @@ function CheckoutContent() {
                       >
                         <div className="flex items-center justify-between border-b border-neutral-200/70 pb-3">
                           <span className="text-xs font-bold uppercase tracking-wider text-neutral-900">
-                            {selectedMethod.detailsHeading || `Payment Details: ${selectedMethod.name}`}
+                            {selectedMethod.name}
                           </span>
                           <span className="text-[10px] font-semibold text-neutral-500 uppercase tracking-widest font-mono">
                             {selectedMethod.type === 'cod'
@@ -1489,98 +1474,8 @@ function CheckoutContent() {
                           </span>
                         </div>
 
-                        {/* Admin Configured Description & Instructions */}
-                        <div className="text-xs text-neutral-700 leading-relaxed whitespace-pre-line bg-white p-4 rounded-xl border border-neutral-200/80">
-                          {selectedMethod.description && (
-                            <p className="font-semibold text-neutral-900 mb-1">{selectedMethod.description}</p>
-                          )}
-                          <p className="text-neutral-600">{selectedMethod.instructions}</p>
-                        </div>
-
-                        {/* Configured Warning or Unconfigured Card Gateway Notice */}
-                        {(selectedMethod.warningMessage || (selectedMethod.id === 'card' && !selectedMethod.isConfigured)) && (
-                          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs text-amber-900">
-                            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                            <div>
-                              <p className="font-bold">
-                                {selectedMethod.warningHeading || 'Notice'}
-                              </p>
-                              <p className="text-amber-800 text-[11px] mt-0.5 leading-relaxed whitespace-pre-line">
-                                {selectedMethod.warningMessage ||
-                                  'Direct credit/debit card processing is currently undergoing banking PCI-DSS integration with State Bank of Pakistan compliant gateways. To place your order immediately, please select Cash on Delivery, Easypaisa, or JazzCash.'}
-                              </p>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Informational Message if configured */}
-                        {selectedMethod.infoMessage && (
-                          <div className="p-3.5 rounded-xl bg-blue-50/80 border border-blue-200 flex items-start gap-2.5 text-xs text-blue-900">
-                            <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                            <p className="text-[11px] leading-relaxed whitespace-pre-line">
-                              {selectedMethod.infoMessage}
-                            </p>
-                          </div>
-                        )}
-
-                        {/* Official Payment Account Label */}
-                        {(selectedMethod.merchantName || selectedMethod.merchantIdentifier) && (
-                          <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200/90 space-y-3">
-                            <div className="flex items-center justify-between">
-                              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">
-                                <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
-                                {selectedMethod.accountSectionHeading || 'Official Payment Account'}
-                              </span>
-                              <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-100/80 px-2 py-0.5 rounded-full">
-                                Verified Store Account
-                              </span>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono">
-                              {selectedMethod.merchantName && (
-                                <div className="bg-white p-3 rounded-lg border border-emerald-200/60">
-                                  <span className="text-[10px] font-sans uppercase font-bold text-neutral-500 block mb-0.5">
-                                    {selectedMethod.accountNameLabel || 'Account / Business Name'}
-                                  </span>
-                                  <span className="font-bold text-neutral-900 text-xs">
-                                    {selectedMethod.merchantName}
-                                  </span>
-                                </div>
-                              )}
-
-                              {selectedMethod.merchantIdentifier && (
-                                <div className="bg-white p-3 rounded-lg border border-emerald-200/60 flex items-center justify-between">
-                                  <div>
-                                    <span className="text-[10px] font-sans uppercase font-bold text-neutral-500 block mb-0.5">
-                                      {selectedMethod.accountNumberLabel || 'Official Payment Number / ID'}
-                                    </span>
-                                    <span className="font-bold text-neutral-900 text-xs">
-                                      {selectedMethod.merchantIdentifier}
-                                    </span>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCopy(selectedMethod.merchantIdentifier!, 'acc')}
-                                    className="p-1.5 hover:bg-neutral-100 rounded-md text-neutral-500 hover:text-neutral-900 transition-colors cursor-pointer"
-                                    title="Copy Account Number"
-                                  >
-                                    {copiedText === 'acc' ? (
-                                      <Check className="w-3.5 h-3.5 text-emerald-600" />
-                                    ) : (
-                                      <Copy className="w-3.5 h-3.5" />
-                                    )}
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-
-                            {selectedMethod.accountHelpText && (
-                              <p className="text-[11px] text-emerald-900/80 font-sans whitespace-pre-line">
-                                {selectedMethod.accountHelpText}
-                              </p>
-                            )}
-                          </div>
-                        )}
+                        {/* The method's Details text (plain text, line breaks kept). COD shows only this. */}
+                        <PaymentMethodDetails method={selectedMethod} />
 
                         {/* Online payment proof: screenshot and/or Transaction ID (at least one) */}
                         {selectedMethod.type !== 'cod' && (
