@@ -29,6 +29,7 @@ import { useCustomerAuth } from '@/context/CustomerAuthContext';
 import { formatPrice, getValidImageSrc } from '@/lib/utils';
 import { getProductEffectivePrice, getModelEffectivePrice } from '@/lib/wholesale';
 import { submitOrder, fetchOrderQuote, toQuoteItems, newIdempotencyKey, OrderQuote } from '@/lib/billing/checkoutClient';
+import { validatePaymentEvidence, PAYMENT_EVIDENCE_HINT } from '@/lib/orders/paymentEvidence';
 import { Order, PaymentMethodConfig, PaymentSecuritySettings, PaymentStatus } from '@/types/admin';
 import { CartItem } from '@/types';
 import {
@@ -241,6 +242,42 @@ function CheckoutContent() {
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodConfig[]>([]);
   const [selectedMethodId, setSelectedMethodId] = useState<string>('');
   const [paymentReference, setPaymentReference] = useState('');
+  const [methodsLoaded, setMethodsLoaded] = useState(false);
+  // Payment screenshot (private upload → proof id sent with the order)
+  const [paymentProofId, setPaymentProofId] = useState<string | null>(null);
+  const [proofFileName, setProofFileName] = useState('');
+  const [proofUploading, setProofUploading] = useState(false);
+  const [proofError, setProofError] = useState('');
+
+  const handleProofFile = async (file: File | null | undefined) => {
+    setProofError('');
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setProofError('Only JPG, PNG or WEBP screenshots are allowed.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setProofError('The screenshot is too large (max 5 MB).');
+      return;
+    }
+    setProofUploading(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await fetch('/api/orders/payment-proof', { method: 'POST', body: form, credentials: 'include' });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success || !data.proofId) {
+        setProofError(data?.error || 'Upload failed. Please try again or enter the Transaction ID.');
+        return;
+      }
+      setPaymentProofId(data.proofId);
+      setProofFileName(file.name);
+    } catch {
+      setProofError('Upload failed. Please check your connection or enter the Transaction ID.');
+    } finally {
+      setProofUploading(false);
+    }
+  };
   const [securitySettings, setSecuritySettings] = useState<PaymentSecuritySettings>(seedPaymentSecuritySettings);
   const [copiedText, setCopiedText] = useState<string | null>(null);
 
@@ -275,6 +312,8 @@ function CheckoutContent() {
         }
       } catch (err) {
         console.warn('Could not fetch payment methods from API:', err);
+      } finally {
+        if (isMounted) setMethodsLoaded(true);
       }
     };
 
@@ -458,16 +497,20 @@ function CheckoutContent() {
       return;
     }
 
-    // Wallet TID requirement check
-    if (selectedMethod.requiresReference) {
-      const ref = paymentReference.trim();
-      if (!ref) {
-        setOrderError(
-          selectedMethod.referenceValidationMessage ||
-          `Please enter your ${selectedMethod.name} Transaction ID (TID) / Payment Reference from your SMS before placing the order.`
-        );
+    // Online payment: at least one of a screenshot or a Transaction ID (same rule as the server)
+    if (selectedMethod.type !== 'cod') {
+      if (proofUploading) {
+        setOrderError('Please wait for the screenshot upload to finish.');
         return;
       }
+      const evidence = validatePaymentEvidence({ isCod: false, paymentReference, paymentProofId });
+      if (!evidence.ok) {
+        setOrderError(evidence.error);
+        return;
+      }
+    }
+    if (selectedMethod.type !== 'cod' && paymentReference.trim()) {
+      const ref = paymentReference.trim();
       if (selectedMethod.minReferenceLength && ref.length < selectedMethod.minReferenceLength) {
         setOrderError(
           selectedMethod.referenceValidationMessage ||
@@ -596,7 +639,8 @@ function CheckoutContent() {
         paymentMethod: selectedMethod?.name || 'Cash on Delivery',
         paymentMethodId: selectedMethod?.id || 'cod',
         paymentStatus: initialPaymentStatus,
-        paymentReference: selectedMethod?.requiresReference ? paymentReference.trim() : undefined,
+        paymentReference: selectedMethod.type !== 'cod' ? paymentReference.trim() || undefined : undefined,
+        paymentProofId: selectedMethod.type !== 'cod' ? paymentProofId || undefined : undefined,
         status: 'Confirmed',
         notes: paymentReference ? `Payment Ref: ${paymentReference.trim()}` : undefined,
         orderSource: 'ONLINE',
@@ -1332,9 +1376,16 @@ function CheckoutContent() {
               )}
 
               {paymentMethods.length === 0 ? (
-                <div className="p-4 rounded-xl bg-neutral-50 text-neutral-500 text-xs text-center">
-                  Loading available payment methods...
-                </div>
+                methodsLoaded ? (
+                  <div role="alert" data-testid="no-payment-methods" className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs text-center leading-relaxed">
+                    No payment method is available for your account right now, so the order cannot be placed online.
+                    Please contact the shop on WhatsApp or phone to order.
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-xl bg-neutral-50 text-neutral-500 text-xs text-center">
+                    Loading available payment methods...
+                  </div>
+                )
               ) : (
                 <div className="space-y-3">
                   {paymentMethods.length === 1 ? (
@@ -1531,34 +1582,59 @@ function CheckoutContent() {
                           </div>
                         )}
 
-                        {/* Customer Transaction Reference Input */}
-                        {selectedMethod.requiresReference && (
-                          <div className="space-y-1.5">
-                            <div className="flex items-center justify-between">
-                              <label className="block text-xs font-semibold text-neutral-800">
-                                {selectedMethod.referenceLabel || 'Payment Reference / Transaction ID (TID) *'}
+                        {/* Online payment proof: screenshot and/or Transaction ID (at least one) */}
+                        {selectedMethod.type !== 'cod' && (
+                          <div className="space-y-3" data-testid="payment-evidence">
+                            <p className="text-xs font-semibold text-neutral-800">{PAYMENT_EVIDENCE_HINT} *</p>
+                            <div className="space-y-1.5">
+                              <label className="block text-xs font-semibold text-neutral-800" htmlFor="payment-proof-file">
+                                Payment screenshot
                               </label>
-                              <span className="text-[10px] font-mono text-neutral-500">
-                                {selectedMethod.referenceFormat || 'Required for verification'}
-                              </span>
+                              <input
+                                id="payment-proof-file"
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                disabled={proofUploading}
+                                onChange={(e) => handleProofFile(e.target.files?.[0])}
+                                className="block w-full text-xs text-neutral-700 file:mr-3 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-neutral-900 file:text-white file:text-xs file:font-semibold"
+                              />
+                              <p className="text-[11px] text-neutral-500">JPG, PNG or WEBP, max 5 MB.</p>
+                              {proofUploading && <p className="text-[11px] text-neutral-600">Uploading…</p>}
+                              {paymentProofId && !proofUploading && (
+                                <p className="text-[11px] text-emerald-700 font-medium">
+                                  Screenshot uploaded{proofFileName ? `: ${proofFileName}` : ''}
+                                  <button
+                                    type="button"
+                                    onClick={() => { setPaymentProofId(null); setProofFileName(''); }}
+                                    className="ml-2 underline text-neutral-600"
+                                  >
+                                    Remove
+                                  </button>
+                                </p>
+                              )}
+                              {proofError && <p className="text-[11px] text-red-600 font-medium">{proofError}</p>}
                             </div>
-                            <input
-                              type="text"
-                              required
-                              value={paymentReference}
-                              onChange={(e) => setPaymentReference(e.target.value)}
-                              placeholder={
-                                selectedMethod.referencePlaceholder ||
-                                selectedMethod.referenceFormat ||
-                                'e.g. TID: 109823019'
-                              }
-                              className="w-full px-4 py-3 bg-white border border-neutral-300 rounded-xl text-xs sm:text-sm font-mono text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-neutral-950 focus:border-neutral-950"
-                            />
-                            {selectedMethod.referenceHelpText && (
-                              <p className="text-[11px] text-neutral-500 whitespace-pre-line">
-                                {selectedMethod.referenceHelpText}
-                              </p>
-                            )}
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between">
+                                <label className="block text-xs font-semibold text-neutral-800" htmlFor="payment-tid">
+                                  {selectedMethod.referenceLabel || 'Transaction ID (TID)'}
+                                </label>
+                                <span className="text-[10px] font-mono text-neutral-500">
+                                  {selectedMethod.referenceFormat || 'From your payment SMS'}
+                                </span>
+                              </div>
+                              <input
+                                id="payment-tid"
+                                type="text"
+                                value={paymentReference}
+                                onChange={(e) => setPaymentReference(e.target.value)}
+                                placeholder={selectedMethod.referencePlaceholder || 'e.g. 109823019'}
+                                className="w-full px-4 py-3 bg-white border border-neutral-300 rounded-xl text-xs sm:text-sm font-mono text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-neutral-950 focus:border-neutral-950"
+                              />
+                              {selectedMethod.referenceHelpText && (
+                                <p className="text-[11px] text-neutral-500 whitespace-pre-line">{selectedMethod.referenceHelpText}</p>
+                              )}
+                            </div>
                           </div>
                         )}
 
@@ -1814,7 +1890,7 @@ function CheckoutContent() {
               <button
                 type="submit"
                 id="checkout-confirm-place-order-btn"
-                disabled={isProcessing || checkoutItems.length === 0}
+                disabled={isProcessing || proofUploading || checkoutItems.length === 0 || (methodsLoaded && paymentMethods.length === 0)}
                 className="w-full py-4 px-6 rounded-full bg-neutral-950 text-white font-bold text-xs tracking-wider uppercase hover:bg-neutral-800 transition-all flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
               >
                 {isProcessing

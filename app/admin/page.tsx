@@ -35,6 +35,21 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [tabCounts, setTabCounts] = useState<Record<string, number> | null>(null);
+
+  // Same counts as the Orders tabs (Payment pending | Packing | Shipped | Delivered | Cancelled)
+  useEffect(() => {
+    let active = true;
+    fetch('/api/admin/orders/summary', { credentials: 'include', cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.success) setTabCounts(data.counts || null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const canViewDashboard = Boolean(admin?.isOwner || hasPermission('dashboard.view'));
   const canAddProducts = hasPermission('products.add');
@@ -148,45 +163,55 @@ export default function AdminDashboardPage() {
         </div>
 
         {canViewOrders && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <Link
-              href="/admin/orders?status=pending"
+              href="/admin/orders?tab=payment-pending"
               className="p-4 rounded-2xl bg-amber-50/60 border border-amber-200/80 text-center hover:bg-amber-50 transition-colors"
-              title={!ordersBlock?.ok ? 'Could not load' : undefined}
+              data-testid="dashboard-tile-payment-pending"
             >
-              <span className="text-[11px] uppercase font-bold text-amber-700 block">Pending</span>
+              <span className="text-[11px] uppercase font-bold text-amber-700 block">Payment pending</span>
               <p className="text-2xl font-mono font-extrabold text-amber-900 mt-1">
-                {ordersBlock?.ok && ordersBlock.data ? ordersBlock.data.pending : '—'}
+                {tabCounts ? tabCounts['payment-pending'] ?? 0 : '—'}
               </p>
             </Link>
             <Link
-              href="/admin/orders?status=processing"
+              href="/admin/orders?tab=packing"
               className="p-4 rounded-2xl bg-sky-50/60 border border-sky-200/80 text-center hover:bg-sky-50 transition-colors"
-              title={!ordersBlock?.ok ? 'Could not load' : undefined}
+              data-testid="dashboard-tile-packing"
             >
-              <span className="text-[11px] uppercase font-bold text-sky-700 block">Processing</span>
+              <span className="text-[11px] uppercase font-bold text-sky-700 block">Packing</span>
               <p className="text-2xl font-mono font-extrabold text-sky-900 mt-1">
-                {ordersBlock?.ok && ordersBlock.data ? ordersBlock.data.processing : '—'}
+                {tabCounts ? tabCounts['packing'] ?? 0 : '—'}
               </p>
             </Link>
             <Link
-              href="/admin/orders?status=delivered"
+              href="/admin/orders?tab=shipped"
+              className="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-200/80 text-center hover:bg-indigo-50 transition-colors"
+              data-testid="dashboard-tile-shipped"
+            >
+              <span className="text-[11px] uppercase font-bold text-indigo-700 block">Shipped</span>
+              <p className="text-2xl font-mono font-extrabold text-indigo-900 mt-1">
+                {tabCounts ? tabCounts['shipped'] ?? 0 : '—'}
+              </p>
+            </Link>
+            <Link
+              href="/admin/orders?tab=delivered"
               className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 text-center hover:bg-emerald-50 transition-colors"
-              title={!ordersBlock?.ok ? 'Could not load' : undefined}
+              data-testid="dashboard-tile-delivered"
             >
               <span className="text-[11px] uppercase font-bold text-emerald-700 block">Delivered</span>
               <p className="text-2xl font-mono font-extrabold text-emerald-900 mt-1">
-                {ordersBlock?.ok && ordersBlock.data ? ordersBlock.data.delivered : '—'}
+                {tabCounts ? tabCounts['delivered'] ?? 0 : '—'}
               </p>
             </Link>
             <Link
-              href="/admin/orders?status=cancelled"
+              href="/admin/orders?tab=cancelled"
               className="p-4 rounded-2xl bg-rose-50/60 border border-rose-200/80 text-center hover:bg-rose-50 transition-colors"
-              title={!ordersBlock?.ok ? 'Could not load' : undefined}
+              data-testid="dashboard-tile-cancelled"
             >
               <span className="text-[11px] uppercase font-bold text-rose-700 block">Cancelled</span>
               <p className="text-2xl font-mono font-extrabold text-rose-900 mt-1">
-                {ordersBlock?.ok && ordersBlock.data ? ordersBlock.data.cancelled : '—'}
+                {tabCounts ? tabCounts['cancelled'] ?? 0 : '—'}
               </p>
             </Link>
           </div>
@@ -488,7 +513,7 @@ export default function AdminDashboardPage() {
         </Link>
 
         <Link
-          href="/admin/orders?status=pending"
+          href="/admin/orders?tab=payment-pending"
           className="p-4 rounded-2xl bg-white hover:bg-neutral-50 border border-neutral-200/80 flex items-center gap-3.5 transition-colors"
           title={!ordersBlock?.ok ? 'Could not load' : undefined}
         >
@@ -504,7 +529,7 @@ export default function AdminDashboardPage() {
         </Link>
 
         <Link
-          href="/admin/orders?status=delivered"
+          href="/admin/orders?tab=delivered"
           className="p-4 rounded-2xl bg-white hover:bg-neutral-50 border border-neutral-200/80 flex items-center gap-3.5 transition-colors"
           title={!ordersBlock?.ok ? 'Could not load' : undefined}
         >

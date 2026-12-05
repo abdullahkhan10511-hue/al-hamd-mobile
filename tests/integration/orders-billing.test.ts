@@ -127,8 +127,8 @@ describe('Orders & Billing — Full Money Path Integration (Local Test DB)', () 
     assert.equal((await postOrders(archReq)).status, 400);
   });
 
-  it('enforces payment method rules per customer type (Retail = COD only, Wholesale = no COD)', async () => {
-    // Retail trying bank_transfer -> 400
+  it('rejects an unknown payment method (per-type rules: see orders-workflow.test.ts)', async () => {
+    // bank_transfer is not a configured method -> 400
     const retailBank = new NextRequest('http://localhost:3000/api/orders', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

@@ -7,6 +7,8 @@ export const BLOCKED_MEDIA_DIRS = new Set([
   '.git',
   'node_modules',
   '.next',
+  // Private customer payment screenshots: only served to admins via /api/admin/orders/[id]/payment-proof
+  'payment-proofs',
 ]);
 
 export const ALLOWED_MEDIA_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.ico', '.svg']);

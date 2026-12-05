@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/db/requireAdmin';
 import { hasAdminPermission, forbiddenResponse } from '@/lib/db/adminAuth';
 import { isDbConfigured } from '@/lib/db/mysql';
-import { getOrderByIdFromDb, updateOrderStatusInDb, updatePaymentStatusInDb } from '@/lib/db/repositories/orders';
+import { getOrderByIdFromDb, updateOrderStatusInDb, updatePaymentStatusInDb, verifyOrderPaymentInDb } from '@/lib/db/repositories/orders';
+import { orderErrorResponse } from '@/lib/orders/apiErrors';
 import { OrderStatus, PaymentStatus } from '@/types/admin';
 
 const VALID_ORDER_STATUSES: OrderStatus[] = [
@@ -113,21 +114,21 @@ export async function PATCH(
 
     let updatedOrder = null;
 
+    // Payment first, so "verify + move on" in one request passes the payment lock.
+    if (paymentStatus) {
+      updatedOrder =
+        paymentStatus === 'Paid'
+          ? await verifyOrderPaymentInDb(id, session.email, note ? String(note).trim() : undefined)
+          : await updatePaymentStatusInDb(id, paymentStatus, note ? String(note).trim() : undefined, session.email);
+    }
+
     if (status) {
+      // Server-side payment lock: refuses Packed/Shipped/Delivered until an online payment is verified
       updatedOrder = await updateOrderStatusInDb(id, status, session.email);
     }
 
-    if (paymentStatus) {
-      updatedOrder = await updatePaymentStatusInDb(
-        id,
-        paymentStatus,
-        note ? String(note).trim() : undefined,
-        session.email
-      );
-    }
-
     return NextResponse.json({ success: true, order: updatedOrder });
-  } catch {
-    return NextResponse.json({ success: false, error: 'Failed to update order status.' }, { status: 500 });
+  } catch (err) {
+    return orderErrorResponse(err, 'Failed to update order status.');
   }
 }

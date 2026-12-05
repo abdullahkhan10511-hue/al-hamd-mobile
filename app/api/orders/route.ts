@@ -12,6 +12,8 @@ import { allowDevMockFallback } from '@/lib/env';
 import { checkRateLimit, getClientIp, createRateLimitResponse } from '@/lib/rateLimit';
 import { getRateLimitConfig } from '@/lib/security/rateLimitConfig';
 import { assertSameOrigin, createCsrfForbiddenResponse } from '@/lib/security/csrf';
+import { validatePaymentEvidence } from '@/lib/orders/paymentEvidence';
+import { paymentProofExists } from '@/lib/payments/paymentProofStorage';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -211,18 +213,21 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    if (customerType === 'RETAIL' && targetMethod.type !== 'cod') {
-      return NextResponse.json(
-        { success: false, error: 'Retail orders only support Cash on Delivery (COD).' },
-        { status: 400 }
-      );
+    // Which customer types may use which method is decided by the admin per method (allowedCustomerTypes),
+    // so COD can be switched off and retail customers can pay online.
+
+    // Online payment: at least one of a payment screenshot or a Transaction ID
+    const evidence = validatePaymentEvidence({
+      isCod: targetMethod.type === 'cod',
+      paymentReference: body.paymentReference,
+      paymentProofId: body.paymentProofId,
+      proofExists: paymentProofExists,
+    });
+    if (!evidence.ok) {
+      return NextResponse.json({ success: false, error: evidence.error }, { status: 400 });
     }
-    if (customerType !== 'RETAIL' && targetMethod.type === 'cod') {
-      return NextResponse.json(
-        { success: false, error: 'Cash on Delivery (COD) is not available for Wholesale accounts.' },
-        { status: 400 }
-      );
-    }
+    delete body.paymentProofId;
+    body.paymentReference = evidence.paymentReference;
 
     // Store payment method NAME strictly from server config, never from browser
     body.paymentMethod = targetMethod.name;
@@ -261,15 +266,24 @@ export async function POST(request: NextRequest) {
     // Order / invoice numbers are always allocated server-side
     delete body.id;
     delete body.invoiceNumber;
-    // Status fields are set by the server only (a customer can never submit a "Paid"/"Delivered" order)
-    body.status = 'Confirmed';
-    body.paymentStatus = targetMethod.type === 'wallet' ? 'Awaiting Verification' : 'Pending';
+    // Status fields are set by the server only (a customer can never submit a "Paid"/"Delivered" order).
+    // COD starts in Packing; online payments wait in "Payment pending" until staff verify them.
+    const isCod = targetMethod.type === 'cod';
+    body.status = isCod ? 'Confirmed' : 'Pending';
+    body.paymentStatus = isCod ? 'Pending' : 'Awaiting Verification';
     for (const k of [
       'cashierId', 'cashierName', 'cashierEmail', 'amountPaid', 'changeGiven',
       'posDiscountType', 'posDiscountValue', 'posDiscountReason',
       'voidedBy', 'voidedAt', 'voidReason', 'paymentVerification',
     ]) {
       delete body[k];
+    }
+    if (!isCod) {
+      body.paymentVerification = {
+        status: 'awaiting',
+        ...(evidence.proofFile ? { proofFile: evidence.proofFile } : {}),
+        proofSubmittedAt: new Date().toISOString(),
+      };
     }
     // Drop any client-sent promo fields, then set them only from the server evaluation
     delete body.promoCode;

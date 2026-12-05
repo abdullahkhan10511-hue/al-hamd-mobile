@@ -153,6 +153,7 @@ describe('Billing scenarios — quote, order API and stored order agree (Local T
         shippingMethod: sc.deliveryMethod || 'standard',
         customer: { firstName: `Scenario ${idx + 1}`, phone, email },
         paymentMethodId: sc.tier && sc.tier !== 'RETAIL' ? 'easypaisa' : 'cod',
+        ...(sc.tier && sc.tier !== 'RETAIL' ? { paymentReference: `TID${1000 + idx}` } : {}),
         // Tampered client values — must all be ignored
         subtotal: 1, discount: 99999, shipping: 0, tax: 0, total: 1,
         status: 'Delivered', paymentStatus: 'Paid', amountPaid: 999999,
@@ -169,7 +170,8 @@ describe('Billing scenarios — quote, order API and stored order agree (Local T
       assert.equal(oRes.status, 201, `order failed: ${JSON.stringify(oData)}`);
       assert.deepEqual(pick(oData.order), sc.expect, 'order API totals');
       assert.equal(oData.order.paymentStatus, sc.tier && sc.tier !== 'RETAIL' ? 'Awaiting Verification' : 'Pending');
-      assert.equal(oData.order.status, 'Confirmed');
+      // COD starts in Packing (Confirmed); online payments wait in Payment pending until verified
+      assert.equal(oData.order.status, sc.tier && sc.tier !== 'RETAIL' ? 'Pending' : 'Confirmed');
       for (const item of oData.order.items) {
         assert.equal(Number.isInteger(item.price) && Number.isInteger(item.total), true, 'whole rupees per line');
         assert.equal(item.total, item.price * item.quantity);

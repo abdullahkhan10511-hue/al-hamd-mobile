@@ -489,6 +489,28 @@ export default function AdminPaymentContentManagementPage() {
                 <p className="text-[11px] text-neutral-500 mt-1">Badge text shown next to the security shield icon.</p>
               </div>
 
+              <div>
+                <label className="block text-xs font-semibold text-neutral-800 mb-1.5" htmlFor="auto-cancel-hours">
+                  Auto-cancel unverified payments after X hours
+                </label>
+                <input
+                  id="auto-cancel-hours"
+                  type="number"
+                  min={0}
+                  max={720}
+                  step={1}
+                  value={draftSecurity.autoCancelUnverifiedHours ?? 0}
+                  onChange={(e) => {
+                    const n = Math.max(0, Math.min(720, Math.floor(Number(e.target.value) || 0)));
+                    setDraftSecurity((prev) => ({ ...prev, autoCancelUnverifiedHours: n }));
+                  }}
+                  className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs sm:text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-950 focus:bg-white"
+                />
+                <p className="text-[11px] text-neutral-500 mt-1">
+                  0 = OFF (default). Online-payment orders still not verified after this many hours are cancelled and their stock is put back.
+                </p>
+              </div>
+
               <div className="sm:col-span-2">
                 <label className="block text-xs font-semibold text-neutral-800 mb-1.5">
                   General Payment Instructions (Banner above methods)

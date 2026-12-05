@@ -6,7 +6,8 @@ import Link from 'next/link';
 import { Order, OrderStatus, PaymentStatus, getOrderType } from '@/types/admin';
 import { formatPrice } from '@/lib/utils';
 import { useAdminAuth } from '@/context/AdminAuthContext';
-import InvoiceModal from '@/components/admin/InvoiceModal';
+import { OrderWorkflowActions, OrderStatusBadge, PaymentProofThumb } from '@/components/admin/orders/OrderWorkflowControls';
+import { formatPakistanDateTime } from '@/lib/orders/format';
 import {
   ArrowLeft,
   Printer,
@@ -41,17 +42,8 @@ export default function AdminOrderDetailPage() {
 
   const [order, setOrder] = useState<Order | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [status, setStatus] = useState<OrderStatus>('Pending');
-  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('Pending');
-  const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
-
-  // Verification dialog states
-  const [isVerifying, setIsVerifying] = useState(false);
-  const [verifyNote, setVerifyNote] = useState('');
-  const [isRejecting, setIsRejecting] = useState(false);
-  const [rejectReason, setRejectReason] = useState('');
+  const [feedback, setFeedback] = useState<{ msg: string; kind: 'ok' | 'error' } | null>(null);
 
   const reloadOrder = async () => {
     if (!orderId) return;
@@ -65,8 +57,6 @@ export default function AdminOrderDetailPage() {
         const data = await res.json();
         if (data?.success && data.order) {
           setOrder(data.order);
-          setStatus(data.order.status);
-          setPaymentStatus(data.order.paymentStatus);
           return;
         }
       }
@@ -108,67 +98,34 @@ export default function AdminOrderDetailPage() {
     );
   }
 
-  const showFeedback = (msg: string) => {
-    setFeedbackMessage(msg);
-    setTimeout(() => setFeedbackMessage(null), 3500);
+  const showFeedback = (msg: string, kind: 'ok' | 'error' = 'ok') => {
+    setFeedback({ msg, kind });
+    setTimeout(() => setFeedback(null), 4000);
   };
 
-  const patchOrder = async (payload: Record<string, unknown>, successMsg: string) => {
-    if (!order) return false;
+  const handleCancelOrder = async () => {
+    if (!order) return;
+    if (!window.confirm(`Cancel order #${order.id}? Stock will be put back once.`)) return;
     setIsSaving(true);
     try {
       const res = await fetch(`/api/admin/orders/${encodeURIComponent(order.id)}`, {
         method: 'PATCH',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ status: 'Cancelled' }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.success) {
-        showFeedback(data?.error || 'Failed to update order.');
-        return false;
+        showFeedback(data?.error || 'Failed to cancel order.', 'error');
+        return;
       }
-      if (data.order) {
-        setOrder(data.order);
-        setStatus(data.order.status);
-        setPaymentStatus(data.order.paymentStatus);
-      } else {
-        await reloadOrder();
-      }
-      showFeedback(successMsg);
-      return true;
+      if (data.order) setOrder(data.order);
+      else await reloadOrder();
+      showFeedback(`Order #${order.id} cancelled and stock restored.`);
     } catch {
-      showFeedback('Network error updating order.');
-      return false;
+      showFeedback('Network error updating order.', 'error');
     } finally {
       setIsSaving(false);
-    }
-  };
-
-  const handleUpdateStatus = async () => {
-    await patchOrder(
-      { status, paymentStatus },
-      'Order and payment status updated successfully.'
-    );
-  };
-
-  const handleConfirmVerification = async () => {
-    const ok = await patchOrder(
-      { paymentStatus: 'Paid', note: verifyNote || 'Verified in merchant ledger' },
-      'Payment marked as Verified & Paid.'
-    );
-    if (ok) {
-      setIsVerifying(false);
-    }
-  };
-
-  const handleConfirmRejection = async () => {
-    const ok = await patchOrder(
-      { paymentStatus: 'Failed', note: rejectReason || 'Transaction ID not verified' },
-      'Payment marked as Rejected / Failed.'
-    );
-    if (ok) {
-      setIsRejecting(false);
     }
   };
 
@@ -223,27 +180,35 @@ export default function AdminOrderDetailPage() {
               )}
             </div>
             <p className="text-xs text-neutral-500 mt-0.5">
-              Placed on {new Date(order.createdAt).toLocaleString()}
+              Placed on {formatPakistanDateTime(order.createdAt)} (PKT)
             </p>
           </div>
         </div>
 
         {/* PRINT BILL Button */}
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => setIsInvoiceOpen(true)}
+          <OrderStatusBadge order={order} />
+          <a
+            href={`/admin/orders/${encodeURIComponent(order.id)}/print`}
+            target="_blank"
+            rel="noopener"
             className="inline-flex items-center gap-2 px-4 py-2.5 bg-neutral-900 hover:bg-neutral-800 text-white rounded-xl text-xs font-semibold shadow-xs transition-all cursor-pointer"
           >
             <Printer className="w-4 h-4" />
-            PRINT BILL / INVOICE
-          </button>
+            Print invoice
+          </a>
         </div>
       </div>
 
-      {feedbackMessage && (
-        <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900 text-xs font-medium flex items-center gap-2 shadow-xs animate-in fade-in">
-          <CheckCircle className="w-4 h-4 text-emerald-600" />
-          <span>{feedbackMessage}</span>
+      {feedback && (
+        <div
+          className={`p-3.5 rounded-xl text-xs font-medium flex items-center gap-2 shadow-xs border ${
+            feedback.kind === 'ok' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-red-50 border-red-200 text-red-900'
+          }`}
+          role="status"
+        >
+          {feedback.kind === 'ok' ? <CheckCircle className="w-4 h-4 text-emerald-600" /> : <AlertCircle className="w-4 h-4 text-red-600" />}
+          <span>{feedback.msg}</span>
         </div>
       )}
 
@@ -366,58 +331,26 @@ export default function AdminOrderDetailPage() {
             </div>
           </div>
 
-          {/* Fulfillment & Payment Status Changer */}
+          {/* Fulfilment: same workflow as the Orders cards (payment lock enforced on the server too) */}
           <div className="bg-white rounded-2xl border border-neutral-200 shadow-xs p-6 space-y-4">
-            <h2 className="text-sm font-bold text-neutral-900">Update Fulfillment &amp; Payment</h2>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                  Order Status
-                </label>
-                <select
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as OrderStatus)}
-                  className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs text-neutral-800 font-medium focus:outline-none focus:ring-2 focus:ring-neutral-900 cursor-pointer"
+            <h2 className="text-sm font-bold text-neutral-900">Fulfilment</h2>
+            <OrderWorkflowActions
+              order={order}
+              onUpdated={(o) => (o ? setOrder(o) : reloadOrder())}
+              onMessage={showFeedback}
+            />
+            {!['Cancelled', 'Refunded', 'Delivered'].includes(order.status) && (
+              <div className="pt-3 border-t border-neutral-100">
+                <button
+                  type="button"
+                  onClick={handleCancelOrder}
+                  disabled={isSaving}
+                  className="px-3.5 py-2 rounded-xl bg-white border border-red-200 hover:bg-red-50 text-red-700 text-xs font-semibold disabled:opacity-50 cursor-pointer"
                 >
-                  <option value="Pending">Pending</option>
-                  <option value="Confirmed">Confirmed</option>
-                  <option value="Processing">Processing</option>
-                  <option value="Packed">Packed</option>
-                  <option value="Shipped">Shipped</option>
-                  <option value="Out for Delivery">Out for Delivery</option>
-                  <option value="Delivered">Delivered</option>
-                  <option value="Cancelled">Cancelled</option>
-                  <option value="Refunded">Refunded</option>
-                </select>
+                  {isSaving ? 'Cancelling…' : 'Cancel order'}
+                </button>
               </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                  Payment Status
-                </label>
-                <select
-                  value={paymentStatus}
-                  onChange={(e) => setPaymentStatus(e.target.value as PaymentStatus)}
-                  className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs text-neutral-800 font-medium focus:outline-none focus:ring-2 focus:ring-neutral-900 cursor-pointer"
-                >
-                  <option value="Pending">Pending (COD / Initial)</option>
-                  <option value="Awaiting Verification">Awaiting Verification (Wallet)</option>
-                  <option value="Paid">Paid</option>
-                  <option value="Failed">Failed</option>
-                  <option value="Cancelled">Cancelled</option>
-                  <option value="Refunded">Refunded</option>
-                </select>
-              </div>
-            </div>
-
-            <button
-              onClick={handleUpdateStatus}
-              disabled={isSaving}
-              className="px-4 py-2 bg-neutral-900 hover:bg-neutral-800 text-white rounded-xl text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer shadow-xs"
-            >
-              {isSaving ? 'Updating...' : 'Save Status Changes'}
-            </button>
+            )}
           </div>
         </div>
 
@@ -572,148 +505,41 @@ export default function AdminOrderDetailPage() {
                 </div>
               )}
 
-              {/* Verification Metadata */}
-              {order.paymentVerification && (
+              {/* Payment screenshot (private, admin-only) */}
+              {!order.paymentMethod?.toLowerCase().includes('cash on delivery') && order.orderSource !== 'POS' && (
+                <div className="pt-2 border-t border-neutral-100 space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 block">Payment screenshot</span>
+                  <PaymentProofThumb order={order} size="lg" />
+                </div>
+              )}
+
+              {/* Verification metadata */}
+              {order.paymentVerification && order.paymentVerification.status !== 'awaiting' && (
                 <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200/80 text-[11px] space-y-1">
                   <div className="flex justify-between text-neutral-600">
-                    <span>Verified By:</span>
-                    <span className="font-mono font-semibold text-neutral-900">{order.paymentVerification.verifiedBy}</span>
+                    <span>{order.paymentVerification.status === 'rejected' ? 'Rejected by:' : 'Verified by:'}</span>
+                    <span className="font-mono font-semibold text-neutral-900">{order.paymentVerification.verifiedBy || '—'}</span>
                   </div>
-                  <div className="flex justify-between text-neutral-600">
-                    <span>Date:</span>
-                    <span>{new Date(order.paymentVerification.verifiedAt).toLocaleString()}</span>
-                  </div>
-                  {order.paymentVerification.note && (
+                  {order.paymentVerification.verifiedAt && (
+                    <div className="flex justify-between text-neutral-600">
+                      <span>Date:</span>
+                      <span>{formatPakistanDateTime(order.paymentVerification.verifiedAt)}</span>
+                    </div>
+                  )}
+                  {(order.paymentVerification.rejectedReason || order.paymentVerification.note) && (
                     <div className="text-neutral-700 italic pt-0.5">
-                      &quot;{order.paymentVerification.note}&quot;
+                      &quot;{order.paymentVerification.rejectedReason || order.paymentVerification.note}&quot;
                     </div>
                   )}
                 </div>
               )}
-
-              {/* Actions for manual verification */}
-              {order.paymentStatus === 'Awaiting Verification' && (
-                <div className="pt-2 border-t border-neutral-100 space-y-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 block">
-                    Verification Actions
-                  </span>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setIsVerifying(true)}
-                      className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs"
-                    >
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Verify Payment</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsRejecting(true)}
-                      className="w-full py-2 px-3 rounded-xl bg-white border border-red-200 hover:bg-red-50 text-red-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                      <span>Reject</span>
-                    </button>
-                  </div>
-                </div>
-              )}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Verify Dialog */}
-      {isVerifying && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full border border-neutral-200 shadow-2xl p-6 space-y-4">
-            <h3 className="text-base font-bold text-neutral-900">Confirm Payment Verification</h3>
-            <p className="text-xs text-neutral-600">
-              Confirm that reference <strong>{order.paymentReference || 'N/A'}</strong> has been received in the store account for {formatPrice(order.total)}.
-            </p>
-            <div>
-              <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                Verification Note (Optional)
-              </label>
-              <input
-                type="text"
-                value={verifyNote}
-                onChange={(e) => setVerifyNote(e.target.value)}
-                placeholder="e.g. Matched in official Easypaisa statement"
-                className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs text-neutral-900"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsVerifying(false)}
-                className="px-4 py-2 bg-neutral-100 hover:bg-neutral-200 rounded-xl text-xs font-semibold cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmVerification}
-                disabled={isSaving}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold cursor-pointer shadow-xs disabled:opacity-50"
-              >
-                {isSaving ? 'Saving...' : 'Verify & Mark Paid'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Reject Dialog */}
-      {isRejecting && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full border border-neutral-200 shadow-2xl p-6 space-y-4">
-            <h3 className="text-base font-bold text-red-600">Reject Payment</h3>
-            <p className="text-xs text-neutral-600">
-              Mark this payment as failed. The customer will be informed that the reference could not be validated.
-            </p>
-            <div>
-              <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                Reason for Rejection *
-              </label>
-              <input
-                type="text"
-                required
-                value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
-                placeholder="e.g. Transaction ID not found in bank ledger"
-                className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs text-neutral-900"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsRejecting(false)}
-                className="px-4 py-2 bg-neutral-100 hover:bg-neutral-200 rounded-xl text-xs font-semibold cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmRejection}
-                disabled={isSaving}
-                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-semibold cursor-pointer shadow-xs disabled:opacity-50"
-              >
-                {isSaving ? 'Saving...' : 'Confirm Rejection'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       </div>
 
-      {/* Invoice Modal */}
-      {isInvoiceOpen && (
-        <InvoiceModal
-          isOpen={isInvoiceOpen}
-          order={order}
-          onClose={() => setIsInvoiceOpen(false)}
-        />
-      )}
     </>
   );
 }

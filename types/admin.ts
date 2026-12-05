@@ -115,10 +115,15 @@ export type PaymentStatus =
   | 'Refunded';
 
 export interface PaymentVerificationRecord {
-  verifiedBy: string;
-  verifiedAt: string;
+  verifiedBy?: string;
+  verifiedAt?: string;
   note?: string;
-  status: 'verified' | 'rejected';
+  /** 'awaiting' = customer submitted proof / TID, not yet checked by staff */
+  status: 'awaiting' | 'verified' | 'rejected';
+  /** Private payment screenshot file name inside <uploads>/payment-proofs (served only via the admin API) */
+  proofFile?: string;
+  proofSubmittedAt?: string;
+  rejectedReason?: string;
 }
 
 export interface CustomInfoBlock {
@@ -168,6 +173,8 @@ export interface PaymentSecuritySettings {
   securityNotice: string;
   processingMessage: string;
   manualVerificationEnabled: boolean;
+  /** Auto-cancel online-payment orders whose payment is still unverified after this many hours. 0 / unset = OFF. */
+  autoCancelUnverifiedHours?: number;
   sectionHeading?: string;
   securitySubheading?: string;
   generalInstructions?: string;

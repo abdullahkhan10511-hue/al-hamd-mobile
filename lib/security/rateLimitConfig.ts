@@ -34,5 +34,6 @@ export function getRateLimitConfig() {
     promoValidatePerHour: parseLimit(env.RATE_LIMIT_PROMO_VALIDATE_PER_HOUR, 30),
     reviewsPerHour: parseLimit(env.RATE_LIMIT_REVIEWS_PER_HOUR, 10),
     orderQuotePerMin: parseLimit(env.RATE_LIMIT_ORDER_QUOTE_PER_MIN, 120),
+    paymentProofUploadsPer10Min: parseLimit(env.RATE_LIMIT_PAYMENT_PROOF_UPLOADS_PER_10MIN, 6),
   };
 }

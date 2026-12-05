@@ -45,6 +45,10 @@ export async function GET(
     if (!segments || segments.length === 0) {
       return new NextResponse('Not found', { status: 404 });
     }
+    // Payment screenshots are private (admin-only API); never serve them from the public uploads route
+    if (segments.some((s) => { try { return decodeURIComponent(s).toLowerCase().includes('payment-proofs'); } catch { return true; } })) {
+      return new NextResponse('Not found', { status: 404 });
+    }
 
     const resolved = await resolveMediaFilePath(segments);
     if (!resolved) {

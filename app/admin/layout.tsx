@@ -30,7 +30,6 @@ import {
   History,
   Flame,
   CreditCard,
-  ShieldCheck,
   Lock,
   ReceiptText,
   MapPin,
@@ -66,7 +65,6 @@ const allAdminNavItems: NavItemConfig[] = [
   { label: 'Invoices & Bills', href: '/admin/invoices', icon: Printer, permissions: ['orders.print_bills', 'orders.view'] },
   { label: 'Store & Bill Settings', href: '/admin/bill-settings', icon: ReceiptText, permissions: ['settings.view', 'orders.print_bills'] },
   { label: 'Payment Methods & CMS', href: '/admin/payment-methods', icon: CreditCard, permissions: ['settings.payment_methods', 'settings.edit', 'settings.view'] },
-  { label: 'Payment Verification', href: '/admin/payments', icon: ShieldCheck, permissions: ['orders.process', 'orders.view'] },
   { label: 'Products', href: '/admin/products', icon: Package, permissions: ['products.view', 'products.create', 'products.add', 'products.edit'] },
   { label: 'New Arrivals', href: '/admin/new-arrivals', icon: Sparkles, permission: 'content.new_arrivals' },
   { label: 'Best Sellers', href: '/admin/best-sellers', icon: Flame, permission: 'content.best_sellers' },
@@ -196,6 +194,28 @@ function AdminShell({ children }: { children: React.ReactNode }) {
   const [notifications, setNotifications] = useState<DashboardNotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
+  const [paymentPendingCount, setPaymentPendingCount] = useState(0);
+
+  // "Payment pending" badge on the Orders item (refreshes every minute and after any order action)
+  useEffect(() => {
+    if (!admin) return;
+    let active = true;
+    const load = () =>
+      fetch('/api/admin/orders/summary', { credentials: 'include', cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (active && data?.success) setPaymentPendingCount(Number(data.counts?.['payment-pending'] || 0));
+        })
+        .catch(() => {});
+    load();
+    const timer = window.setInterval(load, 60000);
+    window.addEventListener('orders:changed', load);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('orders:changed', load);
+    };
+  }, [admin]);
 
   useEffect(() => {
     if (!admin) return;
@@ -323,6 +343,11 @@ function AdminShell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  // Print pages (invoice) render only the document: no sidebar, header or buttons
+  if (/^\/admin\/orders\/[^/]+\/print\/?$/.test(pathname)) {
+    return isAuthorized ? <>{children}</> : <div className="p-10 text-sm">You do not have permission to print this invoice.</div>;
+  }
+
   const visibleUnreadCount = Math.max(0, unreadCount - readIds.size);
 
   const panelBadgeLabel = isSuperAdmin
@@ -392,7 +417,13 @@ function AdminShell({ children }: { children: React.ReactNode }) {
                   <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-neutral-500'}`} />
                   <span>{item.label}</span>
                 </div>
-                {isActive && <ChevronRight className="w-3.5 h-3.5 text-neutral-400" />}
+                {item.href === '/admin/orders' && paymentPendingCount > 0 ? (
+                  <span className="min-w-[1.25rem] px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold text-center" title={`${paymentPendingCount} payment pending`}>
+                    {paymentPendingCount}
+                  </span>
+                ) : (
+                  isActive && <ChevronRight className="w-3.5 h-3.5 text-neutral-400" />
+                )}
               </Link>
             );
           })}
@@ -637,6 +668,11 @@ function AdminShell({ children }: { children: React.ReactNode }) {
                   >
                     <Icon className="w-4 h-4" />
                     <span>{item.label}</span>
+                    {item.href === '/admin/orders' && paymentPendingCount > 0 && (
+                      <span className="ml-auto min-w-[1.25rem] px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold text-center">
+                        {paymentPendingCount}
+                      </span>
+                    )}
                   </Link>
                 );
               })}

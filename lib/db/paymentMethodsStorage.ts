@@ -30,7 +30,15 @@ export function computeAllowedCustomerTypes(method: Pick<PaymentMethodConfig, 't
     const valid = method.allowedCustomerTypes.filter((t) => t === 'RETAIL' || t === 'WHOLESALE' || t === 'SUPER_WHOLESALE');
     if (valid.length > 0) return valid;
   }
-  return method.type === 'cod' ? ['RETAIL'] : ['WHOLESALE', 'SUPER_WHOLESALE'];
+  // Default when the admin has not chosen: COD for retail; online methods for every customer type.
+  // The admin decides per method in Payment Methods → 'Customer types' (e.g. switch COD off and keep online only).
+  return method.type === 'cod' ? ['RETAIL'] : ['RETAIL', 'WHOLESALE', 'SUPER_WHOLESALE'];
+}
+
+/** autoCancelUnverifiedHours: whole hours 0–720, 0 = OFF. */
+function sanitizeSecurity<T extends { autoCancelUnverifiedHours?: number }>(sec: T): T {
+  const n = Math.floor(Number(sec.autoCancelUnverifiedHours) || 0);
+  return { ...sec, autoCancelUnverifiedHours: Math.max(0, Math.min(720, n)) };
 }
 
 export function readPersistentPaymentConfig(): PersistentPaymentConfig {
@@ -97,7 +105,7 @@ export function writePersistentPaymentConfig(data: Partial<PersistentPaymentConf
 
     const updated: PersistentPaymentConfig = {
       methods: updatedMethods,
-      security: data.security ? { ...current.security, ...data.security } : current.security,
+      security: data.security ? sanitizeSecurity({ ...current.security, ...data.security }) : current.security,
     };
     writeAtomicJsonFile(filePath, updated);
   } catch (err) {

@@ -1,6 +1,13 @@
 import 'server-only';
 import { query, execute, withTransaction, isDbConfigured, toSqlInt } from '../mysql';
-import { getPakistanYear } from '@/lib/time/pakistanTime';
+import { getPakistanYear, parseDbUtc } from '@/lib/time/pakistanTime';
+import {
+  isStatusLockedByPayment,
+  needsPaymentVerification,
+  countOrdersByTab,
+  OrdersTab,
+  PAYMENT_LOCK_MESSAGE,
+} from '@/lib/orders/workflow';
 import { Order, OrderItem, OrderStatus, PaymentStatus, OrderType, CustomerType } from '@/types/admin';
 import { RowDataPacket } from 'mysql2/promise';
 import { logActivity } from '@/lib/db/repositories/activity';
@@ -1018,6 +1025,11 @@ export async function updateOrderStatusInDb(
     throw new Error(`Order #${id} not found.`);
   }
 
+  // Online payments must be verified before any fulfilment step (enforced here, not only in the UI)
+  if (isStatusLockedByPayment(existing, status)) {
+    throw new OrderWorkflowError(`${PAYMENT_LOCK_MESSAGE}: order #${existing.id} is waiting for payment verification.`, 409);
+  }
+
   const allowed = ALLOWED_STATUS_TRANSITIONS[existing.status] || [];
   if (!allowed.includes(status)) {
     throw new Error(`Invalid status transition from "${existing.status}" to "${status}".`);
@@ -1054,11 +1066,20 @@ export async function updatePaymentStatusInDb(
   note?: string,
   verifiedBy = 'system'
 ): Promise<Order> {
+  // Keep the customer's proof (screenshot / submission time) when staff verify or reject
+  const existingRows = await query<RowDataPacket[]>('SELECT payment_verification FROM orders WHERE id = ? LIMIT 1', [id]);
+  const previous = parseJsonField<Record<string, unknown>>(existingRows?.[0]?.payment_verification, {}) || {};
   const verification = {
+    ...previous,
     verifiedBy,
     verifiedAt: new Date().toISOString(),
     note,
-    status: paymentStatus === 'Paid' ? 'verified' : 'rejected',
+    status:
+      paymentStatus === 'Paid'
+        ? 'verified'
+        : paymentStatus === 'Failed' || paymentStatus === 'Cancelled'
+          ? 'rejected'
+          : 'awaiting',
   };
 
   await execute(
@@ -1262,4 +1283,147 @@ export async function voidOrderInDb(
     const [items] = await conn.query<OrderItemRow[]>('SELECT * FROM order_items WHERE order_id = ?', [id]);
     return mapRowsToOrder(rows[0], items);
   });
+}
+
+
+export class OrderWorkflowError extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/**
+ * Verify an online payment: payment → Paid, a waiting order (Pending) → Confirmed (moves to Packing).
+ */
+export async function verifyOrderPaymentInDb(id: string, adminEmail: string, note?: string): Promise<Order> {
+  const existing = await getOrderByIdFromDb(id);
+  if (!existing) throw new OrderWorkflowError(`Order #${id} not found.`, 404);
+  if (['Cancelled', 'Refunded'].includes(existing.status)) {
+    throw new OrderWorkflowError(`Order #${id} is ${existing.status.toLowerCase()}; its payment cannot be verified.`, 409);
+  }
+  if (existing.paymentStatus !== 'Paid') {
+    await updatePaymentStatusInDb(existing.id, 'Paid', note?.trim() || 'Payment verified', adminEmail);
+  }
+  if (existing.status === 'Pending') {
+    await execute("UPDATE orders SET status = 'Confirmed', updated_at = NOW() WHERE id = ? AND status = 'Pending'", [existing.id]);
+  }
+  await logActivity({
+    adminEmail,
+    action: 'Payment Verified',
+    target: existing.id,
+    details: `Payment verified (${existing.paymentMethod}${existing.paymentReference ? `, TID ${existing.paymentReference}` : ''})${note ? ` | Note: ${note}` : ''}`,
+  });
+  serverCache.invalidate('admin:dashboard');
+  return (await getOrderByIdFromDb(existing.id))!;
+}
+
+/**
+ * Reject an online payment (reason required): order → Cancelled with stock restored exactly once
+ * (voidOrderInDb refuses an order that is already cancelled), payment marked Failed/rejected.
+ */
+export async function rejectOrderPaymentInDb(id: string, adminEmail: string, reason: string): Promise<Order> {
+  const cleanReason = String(reason || '').trim();
+  if (!cleanReason) throw new OrderWorkflowError('A reason is required to reject a payment.', 400);
+  if (cleanReason.length > 500) throw new OrderWorkflowError('Reason is too long (max 500 characters).', 400);
+
+  const existing = await getOrderByIdFromDb(id);
+  if (!existing) throw new OrderWorkflowError(`Order #${id} not found.`, 404);
+  if (existing.paymentStatus === 'Paid') {
+    throw new OrderWorkflowError(`Order #${id} payment is already verified; cancel the order instead.`, 409);
+  }
+  if (['Cancelled', 'Refunded'].includes(existing.status)) {
+    throw new OrderWorkflowError(`Order #${id} has already been cancelled.`, 409);
+  }
+
+  await voidOrderInDb(existing.id, adminEmail, `Payment rejected: ${cleanReason}`);
+
+  const previous = (existing.paymentVerification || {}) as Record<string, unknown>;
+  await execute(
+    "UPDATE orders SET payment_status = 'Failed', payment_verification = ?, updated_at = NOW() WHERE id = ?",
+    [
+      JSON.stringify({
+        ...previous,
+        status: 'rejected',
+        verifiedBy: adminEmail,
+        verifiedAt: new Date().toISOString(),
+        rejectedReason: cleanReason,
+        note: cleanReason,
+      }),
+      existing.id,
+    ]
+  );
+  await logActivity({
+    adminEmail,
+    action: 'Payment Rejected',
+    target: existing.id,
+    details: `Payment rejected and order cancelled (stock restored). Reason: ${cleanReason}`,
+  });
+  serverCache.invalidate('admin:dashboard');
+  return (await getOrderByIdFromDb(existing.id))!;
+}
+
+interface WorkflowRow extends RowDataPacket {
+  id: string;
+  status: OrderStatus;
+  payment_status: PaymentStatus;
+  payment_method: string;
+  payment_method_id: string | null;
+  order_source: string | null;
+  order_type: string | null;
+  created_at: string;
+}
+
+async function loadWorkflowRows(): Promise<WorkflowRow[]> {
+  return query<WorkflowRow[]>(
+    'SELECT id, status, payment_status, payment_method, payment_method_id, order_source, order_type, created_at FROM orders'
+  );
+}
+
+function rowToWorkflow(r: WorkflowRow) {
+  return {
+    status: r.status,
+    paymentStatus: r.payment_status,
+    paymentMethod: r.payment_method,
+    paymentMethodId: r.payment_method_id || undefined,
+    orderSource: (r.order_source || undefined) as Order['orderSource'],
+    orderType: (r.order_type || undefined) as Order['orderType'],
+  };
+}
+
+/** Counts per Orders tab (Payment pending | Packing | Shipped | Delivered | Cancelled/Returned | All). */
+export async function getOrderTabCountsFromDb(): Promise<Record<OrdersTab, number>> {
+  const rows = await loadWorkflowRows();
+  return countOrdersByTab(rows.map(rowToWorkflow));
+}
+
+let lastAutoCancelRun = 0;
+
+/**
+ * Admin setting "Auto-cancel unverified payments after X hours" (0 = OFF, the default).
+ * Cancels (and restocks once) online-payment orders still unverified after X hours.
+ * Throttled to once every 5 minutes per process. Returns the cancelled order ids.
+ */
+export async function autoCancelUnverifiedPaymentsInDb(hours: number, now = new Date(), force = false): Promise<string[]> {
+  const h = Number(hours);
+  if (!Number.isFinite(h) || h <= 0) return [];
+  if (!force && now.getTime() - lastAutoCancelRun < 5 * 60 * 1000) return [];
+  lastAutoCancelRun = now.getTime();
+
+  const cutoff = now.getTime() - h * 3600 * 1000;
+  const rows = await loadWorkflowRows();
+  const cancelled: string[] = [];
+  for (const r of rows) {
+    if (!needsPaymentVerification(rowToWorkflow(r))) continue;
+    const created = parseDbUtc(r.created_at);
+    if (!created || created.getTime() > cutoff) continue;
+    try {
+      await rejectOrderPaymentInDb(r.id, 'system:auto-cancel', `Payment not verified within ${h} hours (auto-cancelled)`);
+      cancelled.push(r.id);
+    } catch (err) {
+      console.warn('[orders] auto-cancel skipped', r.id, (err as any)?.message);
+    }
+  }
+  return cancelled;
 }

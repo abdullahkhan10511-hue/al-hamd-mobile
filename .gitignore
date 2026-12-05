@@ -71,3 +71,6 @@ scripts/verify-*
 !scripts/verify-all.mjs
 playwright-report/
 test-results/
+
+# private customer payment screenshots (local dev)
+/private_uploads/
