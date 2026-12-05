@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -22,7 +22,8 @@ import { useCart } from '@/context/CartContext';
 import { useWishlist } from '@/context/WishlistContext';
 import { useSearch } from '@/context/SearchContext';
 import { useCustomerAuth } from '@/context/CustomerAuthContext';
-import { getNavigation, syncNavigationFromApi } from '@/lib/db/navigation';
+import { fetchPublicNavigation } from '@/lib/db/navigation';
+import { buildHeaderNavigation } from '@/lib/navigation/headerNav';
 import { getActiveCategories, syncCategoriesFromApi, deduplicateCategoriesById } from '@/lib/db/categories';
 import { getStoreSettings, getActiveSocialAccounts, syncStoreSettingsFromApi } from '@/lib/db/settings';
 import { getActiveShopLocation, syncShopLocationsFromApi } from '@/lib/db/locations';
@@ -34,6 +35,7 @@ import { AnnouncementBar } from './AnnouncementBar';
 export function Header({
   initialSettings,
   initialNavigation,
+  initialRawNavigation,
   initialAnnouncements,
   initialPages,
   initialLocation,
@@ -41,6 +43,8 @@ export function Header({
 }: {
   initialSettings?: StoreSettings;
   initialNavigation?: NavigationItem[];
+  /** Full menu from the server incl. visible=false items (so hidden pages are not re-added) */
+  initialRawNavigation?: NavigationItem[];
   initialAnnouncements?: AnnouncementItem[];
   initialPages?: CustomPage[];
   initialLocation?: ShopLocation | null;
@@ -61,11 +65,15 @@ export function Header({
   const [settings, setSettings] = useState<StoreSettings | null>(initialSettings || null);
   const [activeLocation, setActiveLocation] = useState<ShopLocation | null>(initialLocation || null);
   const [mobilePages, setMobilePages] = useState<CustomPage[]>(() => {
-    if (Array.isArray(initialPages)) {
-      return initialPages.filter((p) => p.status === 'Published' && p.showInMobile);
+    if (!Array.isArray(initialPages)) return [];
+    if (Array.isArray(initialRawNavigation)) {
+      return buildHeaderNavigation(initialRawNavigation, initialPages).mobilePages as CustomPage[];
     }
-    return [];
+    return initialPages.filter((p) => p.status === 'Published' && p.showInMobile);
   });
+  // Latest authoritative menu (server copy). Never rebuilt from the seed list or a stale local copy:
+  // that is what used to bring hidden About / Contact / Deals back after any other data update.
+  const rawNavRef = useRef<NavigationItem[] | null>(Array.isArray(initialRawNavigation) ? initialRawNavigation : null);
 
   const currentSettings = settings || initialSettings || null;
 
@@ -82,80 +90,16 @@ export function Header({
 
 
   const loadData = async () => {
-    const rawNav = getNavigation();
-    try {
-      const allPages = await getPages();
-      const aboutPage = allPages.find((p) => p.id === 'about' || p.slug === 'about');
-      const aboutNavItem = rawNav.find((n) => n.href === '/about' || n.label.toLowerCase() === 'about');
-
-      // About is enabled only if its navigation entry is visible AND its page setting is published and allowed in header
-      const isAboutNavVisible = aboutNavItem ? Boolean(aboutNavItem.visible) : true;
-      const isAboutPageVisible = aboutPage
-        ? aboutPage.status === 'Published' && aboutPage.showInHeader !== false
-        : true;
-      const isAboutEnabled = isAboutNavVisible && isAboutPageVisible;
-
-      const baseNav = rawNav.filter((n) => {
-        const isAbout = n.href === '/about' || n.label.toLowerCase() === 'about';
-        if (isAbout) {
-          return isAboutEnabled;
-        }
-        return n.visible;
-      });
-
-      const headerPages = allPages.filter((p) => p.status === 'Published' && p.showInHeader);
-      const pageNavItems: NavigationItem[] = headerPages
-        .filter((p) => {
-          // Never add a fallback/duplicate for pages that already exist in the master navigation collection
-          if (rawNav.some((b) => b.href === `/${p.slug}` || b.href === p.slug)) {
-            return false;
-          }
-          if (p.slug === 'about' || p.id === 'about') {
-            return false;
-          }
-          return true;
-        })
-        .map((p) => ({
-          id: `page-nav-${p.id}`,
-          label:
-            p.title
-              .replace(/AL[·\-\s]HAMD/gi, '')
-              .replace(/Mobile Accessories/gi, '')
-              .replace(/\bSHOP\b/gi, '')
-              .trim() || p.title,
-          href: `/${p.slug}`,
-          displayOrder: 50 + p.order,
-          visible: true,
-        }));
-
-      const finalNavItems = [...baseNav, ...pageNavItems].sort((a, b) => a.displayOrder - b.displayOrder);
-      setNavItems(finalNavItems);
-
-      // Mobile drawer Information & Policies: exclude about if disabled or if already in main navigation
-      setMobilePages(
-        allPages.filter((p) => {
-          if (p.status !== 'Published' || !p.showInMobile) return false;
-          const isAbout = p.slug === 'about' || p.id === 'about';
-          if (isAbout) {
-            // If about is disabled, hide it completely on mobile too
-            if (!isAboutEnabled) return false;
-            // If about is already visible in main navItems, don't duplicate it in Information & Policies
-            if (finalNavItems.some((n) => n.href === '/about')) return false;
-          }
-          return true;
-        })
-      );
-    } catch {
-      const rawNavFallback = getNavigation();
-      const aboutNavItem = rawNavFallback.find((n) => n.href === '/about' || n.label.toLowerCase() === 'about');
-      const isAboutVisible = aboutNavItem ? Boolean(aboutNavItem.visible) : true;
-      setNavItems(
-        rawNavFallback.filter((n) => {
-          const isAbout = n.href === '/about' || n.label.toLowerCase() === 'about';
-          if (isAbout) return isAboutVisible;
-          return n.visible;
-        })
-      );
+    const rawNav = rawNavRef.current;
+    if (rawNav) {
+      try {
+        const allPages = await getPages();
+        const built = buildHeaderNavigation(rawNav, allPages);
+        setNavItems(built.navItems);
+        setMobilePages(built.mobilePages as CustomPage[]);
+      } catch {
+        setNavItems(buildHeaderNavigation(rawNav, []).navItems);
+      }
     }
     setCategories(deduplicateCategoriesById(getActiveCategories()));
     setSettings(getStoreSettings());
@@ -163,12 +107,16 @@ export function Header({
   };
 
   useEffect(() => {
-    if (!initialNavigation || initialNavigation.length === 0) {
-      loadData();
-      syncNavigationFromApi(true).then(() => {
-        loadData();
-      }).catch(() => {});
-    } else if (!initialLocation) {
+    // Always re-check the live menu once: a cached page (ISR) can be older than the latest admin save
+    fetchPublicNavigation()
+      .then((fresh) => {
+        if (fresh) {
+          rawNavRef.current = fresh;
+          loadData();
+        }
+      })
+      .catch(() => {});
+    if (initialNavigation && initialNavigation.length > 0 && !initialLocation) {
       setActiveLocation(getActiveShopLocation());
     }
 
@@ -196,6 +144,8 @@ export function Header({
       // Header cares about nav, categories, settings, locations, pages — not product stock or order events
       const HEADER_KEYS = ['categories', 'navigation', 'store_settings', 'shop_locations', 'announcements', 'pages', 'static_pages'];
       if (key && !HEADER_KEYS.includes(key)) return;
+      const value = (e as CustomEvent)?.detail?.value;
+      if (key === 'navigation' && Array.isArray(value)) rawNavRef.current = value;
       loadData();
     };
     window.addEventListener('alhamd:data-updated', handleUpdate);

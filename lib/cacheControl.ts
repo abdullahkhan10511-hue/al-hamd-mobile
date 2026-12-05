@@ -11,7 +11,11 @@
  * Also sets Vary: Accept-Encoding, Cookie, Authorization so caching proxies and CDNs
  * never serve cached public responses to authenticated sessions.
  */
-export function getPublicCacheHeaders(request?: Request): Record<string, string> {
+export function getPublicCacheHeaders(request?: Request, options?: { fresh?: boolean }): Record<string, string> {
+  // Storefront content the admin edits (menu, pages, settings, categories): at most a few seconds old
+  const publicValue = options?.fresh
+    ? 'public, max-age=0, s-maxage=5, stale-while-revalidate=10'
+    : 'public, s-maxage=60, stale-while-revalidate=300';
   const noStoreHeaders = {
     'Cache-Control': 'no-cache, no-store, must-revalidate, max-age=0',
     'Vary': 'Accept-Encoding, Cookie, Authorization',
@@ -19,7 +23,7 @@ export function getPublicCacheHeaders(request?: Request): Record<string, string>
 
   if (!request) {
     return {
-      'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
+      'Cache-Control': publicValue,
       'Vary': 'Accept-Encoding, Cookie, Authorization',
     };
   }
@@ -51,7 +55,7 @@ export function getPublicCacheHeaders(request?: Request): Record<string, string>
 
   // 4. Return public CDN/browser caching headers
   return {
-    'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
+    'Cache-Control': publicValue,
     'Vary': 'Accept-Encoding, Cookie, Authorization',
   };
 }

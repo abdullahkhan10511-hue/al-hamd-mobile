@@ -22,7 +22,7 @@ export async function GET(request: Request) {
     return NextResponse.json(
       { success: true, count: pages.length, pages },
       {
-        headers: getPublicCacheHeaders(request),
+        headers: getPublicCacheHeaders(request, { fresh: true }),
       }
     );
   } catch (err: any) {

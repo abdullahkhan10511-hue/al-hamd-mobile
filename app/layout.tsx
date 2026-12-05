@@ -12,6 +12,7 @@ import { getStoreSettingsFromDb } from '@/lib/db/repositories/settings';
 import { isDbConfigured } from '@/lib/db/mysql';
 import { StoreSettings, NavigationItem } from '@/types/admin';
 import { readPersistentNavigation } from '@/lib/db/navigationStorage';
+import { buildHeaderNavigation } from '@/lib/navigation/headerNav';
 import { readValidPublicAnnouncements } from '@/lib/db/announcementsStorage';
 import { getServerPages } from '@/lib/db/pagesServer';
 import { readPersistentLocations } from '@/lib/db/locationStorage';
@@ -232,50 +233,8 @@ export default async function RootLayout({
   const rawNav = readPersistentNavigation();
   const allPages = await getServerPages();
 
-  const aboutPage = allPages.find((p) => p.id === 'about' || p.slug === 'about');
-  const aboutNavItem = rawNav.find((n) => n.href === '/about' || n.label.toLowerCase() === 'about');
-
-  const isAboutNavVisible = aboutNavItem ? Boolean(aboutNavItem.visible) : true;
-  const isAboutPageVisible = aboutPage
-    ? aboutPage.status === 'Published' && aboutPage.showInHeader !== false
-    : true;
-  const isAboutEnabled = isAboutNavVisible && isAboutPageVisible;
-
-  // Filter out any hidden navigation item BEFORE render so HTML excludes them
-  const baseNav = rawNav.filter((n) => {
-    if (n.visible === false) return false;
-    const isAbout = n.href === '/about' || n.label.toLowerCase() === 'about';
-    if (isAbout) {
-      return isAboutEnabled;
-    }
-    return true;
-  });
-
-  const headerPages = allPages.filter((p) => p.status === 'Published' && p.showInHeader);
-  const pageNavItems: NavigationItem[] = headerPages
-    .filter((p) => {
-      if (rawNav.some((b) => b.href === `/${p.slug}` || b.href === p.slug)) {
-        return false;
-      }
-      if (p.slug === 'about' || p.id === 'about') {
-        return false;
-      }
-      return true;
-    })
-    .map((p) => ({
-      id: `page-nav-${p.id}`,
-      label:
-        p.title
-          .replace(/AL[·\-\s]HAMD/gi, '')
-          .replace(/Mobile Accessories/gi, '')
-          .replace(/\bSHOP\b/gi, '')
-          .trim() || p.title,
-      href: `/${p.slug}`,
-      displayOrder: 50 + p.order,
-      visible: true,
-    }));
-
-  const initialNav = [...baseNav, ...pageNavItems].sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
+  // Same rules as the Header in the browser (lib/navigation/headerNav.ts): visible=false hides every item
+  const initialNav = buildHeaderNavigation(rawNav, allPages).navItems;
   const initialAnnounce = await readValidPublicAnnouncements().catch(() => []);
   const initialLocation = readPersistentLocations().find((l) => l.isActive) || null;
   const initialCategories = await loadServerCategories().catch(() => []);
@@ -352,6 +311,7 @@ export default async function RootLayout({
           <Header
             initialSettings={settings}
             initialNavigation={initialNav}
+            initialRawNavigation={rawNav}
             initialAnnouncements={initialAnnounce}
             initialPages={publishedPages}
             initialLocation={initialLocation}

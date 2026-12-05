@@ -31,7 +31,7 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Category not found.' }, { status: 404 });
     }
 
-    return NextResponse.json({ success: true, category }, { headers: getPublicCacheHeaders(request) });
+    return NextResponse.json({ success: true, category }, { headers: getPublicCacheHeaders(request, { fresh: true }) });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err?.message || 'Server error' }, { status: 500 });
   }

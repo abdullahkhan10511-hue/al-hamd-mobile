@@ -7,13 +7,15 @@ export const revalidate = 0;
 
 export async function GET(request: NextRequest) {
   try {
-    const rawItems = readPersistentNavigation();
-    const items = rawItems.filter((n) => n.visible !== false);
+    // All items WITH their visible flag: the storefront hides visible=false items itself
+    // (lib/navigation/headerNav.ts). Returning only visible items let browser copies lose hidden
+    // entries, and a page whose menu entry is hidden could reappear as an automatic page link.
+    const items = readPersistentNavigation();
 
     return NextResponse.json(
       { success: true, items, count: items.length },
       {
-        headers: getPublicCacheHeaders(request),
+        headers: getPublicCacheHeaders(request, { fresh: true }),
       }
     );
   } catch (err: any) {

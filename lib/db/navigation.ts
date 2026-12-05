@@ -64,6 +64,26 @@ export async function fetchAuthoritativeNavigation(): Promise<NavigationItem[]> 
   return syncNavigationFromApi(true);
 }
 
+/**
+ * Live storefront menu straight from the server (all items with their visible flag).
+ * Returns null on failure so callers keep what they have instead of falling back to the seed menu.
+ */
+export async function fetchPublicNavigation(): Promise<NavigationItem[] | null> {
+  if (typeof window === 'undefined') return null;
+  try {
+    const res = await fetch(`/api/navigation?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data?.success || !Array.isArray(data.items)) return null;
+    const normalized = normalizeNavigationList(data.items);
+    await persistCollection(COLLECTION_KEY, normalized, true);
+    lastNavigationSyncTimestamp = Date.now();
+    return normalized;
+  } catch {
+    return null;
+  }
+}
+
 export async function syncNavigationFromApi(forceFresh = false): Promise<NavigationItem[]> {
   if (typeof window === 'undefined') return getNavigation();
   if (inFlightNavigationPromise && !forceFresh) return inFlightNavigationPromise;

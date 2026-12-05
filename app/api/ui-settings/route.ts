@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
         orderSuccess: orderSuccessRes.settings,
       },
       {
-        headers: getPublicCacheHeaders(request),
+        headers: getPublicCacheHeaders(request, { fresh: true }),
       }
     );
   } catch (err) {

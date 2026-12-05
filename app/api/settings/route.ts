@@ -49,7 +49,7 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const settings = await readServerSettings();
-    return NextResponse.json({ success: true, settings }, { headers: getPublicCacheHeaders(request) });
+    return NextResponse.json({ success: true, settings }, { headers: getPublicCacheHeaders(request, { fresh: true }) });
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err?.message || 'Error fetching store settings' },
