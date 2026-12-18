@@ -1,13 +1,24 @@
+import fs from 'node:fs';
 import { test, expect } from '@playwright/test';
 
 test.describe('Home 3D Hero Carousel (swipe, side-tap to front, front-tap opens product)', () => {
   test('swipe only rotates, tapping a side item brings it to front, tapping front item opens product', async ({
     page,
-  }) => {
+  }, testInfo) => {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
 
     const hero = page.locator('section[aria-roledescription="carousel"]').first();
     await expect(hero).toBeVisible({ timeout: 15_000 });
+    await page.waitForTimeout(800);
+
+    // Save viewport screenshot to .tmp/ for visual verification
+    fs.mkdirSync('.tmp', { recursive: true });
+    const vp = page.viewportSize();
+    const shotName =
+      testInfo.project.name === 'mobile-375' || (vp && vp.width <= 480)
+        ? '.tmp/hero-mobile-375x812.png'
+        : '.tmp/hero-desktop-1440x900.png';
+    await page.screenshot({ path: shotName, fullPage: false });
 
     const frontCard = hero.locator('[data-carousel-card][data-is-front="true"]').first();
     await expect(frontCard).toBeVisible();
