@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import {
   Mail,
   Phone,
@@ -9,7 +10,6 @@ import {
   Send,
   CheckCircle2,
   ChevronDown,
-  MessageSquare,
   ExternalLink,
   Loader2,
   AlertCircle,
@@ -32,24 +32,10 @@ const INQUIRY_TYPES: InquiryType[] = [
   'Other',
 ];
 
-const faqs = [
-  {
-    q: 'What is your standard delivery timeframe across Pakistan?',
-    a: 'We dispatch all verified orders within 24 hours. Orders in Lahore, Karachi, and Islamabad arrive within 2 to 3 business days. All other cities and regions across Pakistan arrive within 3 to 5 business days via reliable express courier networks with Cash on Delivery (COD) supported.',
-  },
-  {
-    q: 'How does your 7-day replacement warranty work?',
-    a: 'If your mobile accessory arrives damaged or does not function as described, contact our support team within 7 days of delivery. We arrange swift replacement or hassle-free refunds across Pakistan.',
-  },
-  {
-    q: 'Are your mobile accessories covered by warranty?',
-    a: 'Yes. All GaN fast chargers, wireless charging docks, high-capacity power banks, and TWS earbuds carry official replacement check warranties against electronic defects.',
-  },
-  {
-    q: 'How do I verify compatibility with my smartphone?',
-    a: 'Every accessory clearly lists exact supported smartphone models (Apple iPhone, Samsung Galaxy, Xiaomi, Realme, Oppo, Vivo, etc.), connection port types (USB-C, Lightning), and recommended fast charging wattages.',
-  },
-];
+const OFFICIAL_PHONE = '+92 343 2200995';
+const OFFICIAL_EMAIL = 'support@alhamd-mobile.com';
+const OFFICIAL_ADDRESS = 'Mobile Street, Opposite Habib Bank, Katchery Road, Mandi Bahauddin, Pakistan';
+const OFFICIAL_HOURS = 'Mon – Sat: 10:00 AM – 10:00 PM PKT';
 
 export default function ContactPage() {
   const [settings, setSettings] = useState<StoreSettings | null>(null);
@@ -69,7 +55,6 @@ export default function ContactPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submittedReference, setSubmittedReference] = useState<string | null>(null);
 
-  const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [honeypotWebsite, setHoneypotWebsite] = useState('');
   const formStartedAtRef = useRef<number>(Date.now());
   const activeSocialAccounts = getActiveSocialAccounts(settings);
@@ -81,12 +66,16 @@ export default function ContactPage() {
 
   useEffect(() => {
     loadData();
-    syncStoreSettingsFromApi(true).then((fresh) => {
-      if (fresh) setSettings(fresh);
-    }).catch(() => {});
-    syncShopLocationsFromApi().then((fresh) => {
-      if (fresh) setActiveLocation(fresh.find((l) => l.isActive) || null);
-    }).catch(() => {});
+    syncStoreSettingsFromApi(true)
+      .then((fresh) => {
+        if (fresh) setSettings(fresh);
+      })
+      .catch(() => {});
+    syncShopLocationsFromApi()
+      .then((fresh) => {
+        if (fresh) setActiveLocation(fresh.find((l) => l.isActive) || null);
+      })
+      .catch(() => {});
 
     const handleUpdate = (e: Event) => {
       const key = (e as CustomEvent)?.detail?.key;
@@ -114,7 +103,6 @@ export default function ContactPage() {
     e.preventDefault();
     setErrorMessage(null);
 
-    // Client-side validations
     if (!name.trim()) {
       setErrorMessage('Please enter your full name.');
       return;
@@ -124,7 +112,7 @@ export default function ContactPage() {
       return;
     }
     if (phone.trim().length < 7) {
-      setErrorMessage('Please enter a valid phone number (minimum 7 digits).');
+      setErrorMessage('Please enter a valid phone number.');
       return;
     }
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
@@ -132,11 +120,11 @@ export default function ContactPage() {
       return;
     }
     if (!subject.trim()) {
-      setErrorMessage('Please enter an inquiry subject.');
+      setErrorMessage('Please enter a subject.');
       return;
     }
     if (!message.trim()) {
-      setErrorMessage('Please provide your message or inquiry details.');
+      setErrorMessage('Please enter your message.');
       return;
     }
     if (message.trim().length < 10) {
@@ -168,7 +156,7 @@ export default function ContactPage() {
       if (!res.ok || !data.success) {
         setErrorMessage(
           data.error ||
-            'Unable to submit inquiry at this moment. Please check your details or call our support line.'
+            'Unable to send your message right now. Please check your details or call us directly.'
         );
         setIsSubmitting(false);
         return;
@@ -177,54 +165,53 @@ export default function ContactPage() {
       setSubmittedReference(data.referenceNumber || 'INQ-ACKNOWLEDGED');
       setIsSubmitting(false);
     } catch {
-      setErrorMessage(
-        'A network connection error occurred. Please check your internet connection and try again.'
-      );
+      setErrorMessage('Network error. Please check your internet connection and try again.');
       setIsSubmitting(false);
     }
   };
+
+  const storeName = settings?.storeName?.trim() || 'AL-HAMD SHOP';
+  const displayPhone = settings?.phone?.trim() || OFFICIAL_PHONE;
+  const displayEmail = settings?.email?.trim() || OFFICIAL_EMAIL;
+  const displayAddress = settings?.address?.trim() || OFFICIAL_ADDRESS;
+  const displayHours = settings?.businessHours?.trim() || OFFICIAL_HOURS;
 
   return (
     <div className="bg-white min-h-screen py-12 sm:py-16">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header */}
-        <div className="text-center max-w-2xl mx-auto mb-16">
+        <div className="text-center max-w-2xl mx-auto mb-12 sm:mb-16">
           <span className="text-xs font-bold uppercase tracking-widest text-neutral-400">
-            Technical Support & Customer Care
+            Customer Support
           </span>
           <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-neutral-950 mt-1">
-            We&apos;re Here to Assist
+            Contact {storeName}
           </h1>
-          <p className="text-xs sm:text-sm text-neutral-500 mt-2">
-            Have questions about orders, warranty replacements, device compatibility, or product specifications? Contact our team anytime.
+          <p className="text-xs sm:text-sm text-neutral-600 mt-3 leading-relaxed">
+            Have a question about a mobile accessory, an existing order, delivery, or returns? Send us a message below or contact our shop in Mandi Bahauddin directly.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
           {/* Customer Inquiry Form (Left) */}
-          <div className="lg:col-span-7 bg-neutral-50/70 p-8 sm:p-10 rounded-3xl border border-neutral-200/80 shadow-xs">
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="text-xl font-bold text-neutral-950">Send Us an Inquiry</h2>
-              <span className="text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200/60">
-                Average reply &lt; 2 hrs
-              </span>
-            </div>
+          <div className="lg:col-span-7 bg-neutral-50/70 p-6 sm:p-10 rounded-3xl border border-neutral-200/80 shadow-xs">
+            <h2 className="text-xl font-bold text-neutral-950 mb-1.5">Send Us a Message</h2>
             <p className="text-xs text-neutral-500 mb-6">
-              Fill out the form below. Our support department is on standby during business hours to assist you.
+              Fill out the form below and our team will get back to you during shop hours. For order updates or returns, include your order number if you have one.
             </p>
 
             {submittedReference ? (
-              <div className="p-6 sm:p-8 rounded-2xl bg-emerald-50/90 border border-emerald-200 text-emerald-950 space-y-4 animate-in fade-in duration-300">
+              <div className="p-6 sm:p-8 rounded-2xl bg-emerald-50/90 border border-emerald-200 text-emerald-950 space-y-4">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
                     <CheckCircle2 className="w-6 h-6" />
                   </div>
                   <div>
                     <h3 className="text-base font-bold text-emerald-900">
-                      Inquiry Submitted Successfully
+                      Message Received
                     </h3>
                     <p className="text-xs text-emerald-700">
-                      Your inquiry has been safely recorded in our support desk.
+                      Thank you for contacting {storeName}.
                     </p>
                   </div>
                 </div>
@@ -240,10 +227,7 @@ export default function ContactPage() {
                     </span>
                   </div>
                   <p className="text-xs text-neutral-600 leading-relaxed pt-1">
-                    Your inquiry has been submitted successfully. Our support team will review your message and get back to you as soon as possible.
-                  </p>
-                  <p className="text-[11px] font-semibold text-emerald-800 bg-emerald-100/60 px-3 py-1.5 rounded-lg">
-                    Please keep this reference number for future support.
+                    Our team has received your message and will contact you on your phone number or email. Keep this reference number handy if you follow up.
                   </p>
                 </div>
 
@@ -252,7 +236,7 @@ export default function ContactPage() {
                   onClick={resetForm}
                   className="w-full py-3 px-6 rounded-full bg-neutral-950 hover:bg-neutral-800 text-white font-semibold text-xs tracking-wider uppercase transition-colors cursor-pointer shadow-xs"
                 >
-                  Submit Another Inquiry
+                  Send Another Message
                 </button>
               </div>
             ) : (
@@ -268,14 +252,13 @@ export default function ContactPage() {
                   className="hidden"
                 />
                 {errorMessage && (
-                  <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 flex items-center gap-2.5 animate-in fade-in duration-200">
+                  <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 flex items-center gap-2.5">
                     <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
                     <span className="text-xs font-medium">{errorMessage}</span>
                   </div>
                 )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {/* Full Name */}
                   <div>
                     <label className="font-semibold text-neutral-700 block mb-1">
                       Full Name <span className="text-red-500">*</span>
@@ -283,15 +266,15 @@ export default function ContactPage() {
                     <input
                       type="text"
                       required
+                      maxLength={100}
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="e.g. Abdullah Khan"
+                      placeholder="Your name"
                       disabled={isSubmitting}
                       className="w-full px-4 py-2.5 rounded-xl border border-neutral-200 bg-white focus:outline-none focus:border-neutral-950 transition-colors disabled:bg-neutral-100"
                     />
                   </div>
 
-                  {/* Phone Number */}
                   <div>
                     <label className="font-semibold text-neutral-700 block mb-1">
                       Phone Number <span className="text-red-500">*</span>
@@ -299,9 +282,10 @@ export default function ContactPage() {
                     <input
                       type="tel"
                       required
+                      maxLength={30}
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="0300 1234567 or +92 300 1234567"
+                      placeholder="0300 1234567"
                       disabled={isSubmitting}
                       className="w-full px-4 py-2.5 rounded-xl border border-neutral-200 bg-white focus:outline-none focus:border-neutral-950 transition-colors disabled:bg-neutral-100"
                     />
@@ -309,13 +293,13 @@ export default function ContactPage() {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {/* Email Address */}
                   <div>
                     <label className="font-semibold text-neutral-700 block mb-1">
                       Email Address <span className="text-neutral-400 font-normal">(Optional)</span>
                     </label>
                     <input
                       type="email"
+                      maxLength={200}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="your.email@example.com"
@@ -324,10 +308,9 @@ export default function ContactPage() {
                     />
                   </div>
 
-                  {/* Inquiry Type */}
                   <div>
                     <label className="font-semibold text-neutral-700 block mb-1">
-                      Inquiry Type <span className="text-red-500">*</span>
+                      Topic <span className="text-red-500">*</span>
                     </label>
                     <div className="relative">
                       <select
@@ -348,13 +331,13 @@ export default function ContactPage() {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {/* Order Number */}
                   <div>
                     <label className="font-semibold text-neutral-700 block mb-1">
                       Order Number <span className="text-neutral-400 font-normal">(Optional)</span>
                     </label>
                     <input
                       type="text"
+                      maxLength={100}
                       value={orderNumber}
                       onChange={(e) => setOrderNumber(e.target.value)}
                       placeholder="e.g. ORD-2026-000123"
@@ -363,7 +346,6 @@ export default function ContactPage() {
                     />
                   </div>
 
-                  {/* Subject */}
                   <div>
                     <label className="font-semibold text-neutral-700 block mb-1">
                       Subject <span className="text-red-500">*</span>
@@ -371,16 +353,16 @@ export default function ContactPage() {
                     <input
                       type="text"
                       required
+                      maxLength={200}
                       value={subject}
                       onChange={(e) => setSubject(e.target.value)}
-                      placeholder="Brief topic of your inquiry"
+                      placeholder="Short summary of your message"
                       disabled={isSubmitting}
                       className="w-full px-4 py-2.5 rounded-xl border border-neutral-200 bg-white focus:outline-none focus:border-neutral-950 transition-colors disabled:bg-neutral-100"
                     />
                   </div>
                 </div>
 
-                {/* Message */}
                 <div>
                   <label className="font-semibold text-neutral-700 block mb-1">
                     Message <span className="text-red-500">*</span>
@@ -388,19 +370,19 @@ export default function ContactPage() {
                   <textarea
                     rows={4}
                     required
+                    maxLength={2000}
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
-                    placeholder="Provide details of your inquiry, complaint, product questions, or warranty issue..."
+                    placeholder="Write your question or order details here..."
                     disabled={isSubmitting}
                     className="w-full px-4 py-2.5 rounded-xl border border-neutral-200 bg-white focus:outline-none focus:border-neutral-950 transition-colors disabled:bg-neutral-100"
                   />
                   <div className="flex justify-between text-[11px] text-neutral-400 mt-1">
                     <span>Minimum 10 characters</span>
-                    <span>{message.length} / 3000</span>
+                    <span>{message.length} / 2000</span>
                   </div>
                 </div>
 
-                {/* Submit Button */}
                 <button
                   type="submit"
                   disabled={isSubmitting}
@@ -409,12 +391,12 @@ export default function ContactPage() {
                   {isSubmitting ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin text-white" />
-                      <span>Submitting Inquiry...</span>
+                      <span>Sending Message...</span>
                     </>
                   ) : (
                     <>
                       <Send className="w-3.5 h-3.5" />
-                      <span>Submit Inquiry</span>
+                      <span>Send Message</span>
                     </>
                   )}
                 </button>
@@ -422,43 +404,42 @@ export default function ContactPage() {
             )}
           </div>
 
-          {/* Contact Details & Info (Right - Preserved Exactly) */}
+          {/* Contact Details & Info (Right) */}
           <div className="lg:col-span-5 space-y-6">
-            {/* Admin Controlled Shop Location Card */}
             <ShopLocationCard />
 
             <div className="bg-white p-6 sm:p-8 rounded-3xl border border-neutral-200/80 shadow-xs space-y-5">
               <h3 className="text-base font-bold text-neutral-950 uppercase tracking-tight border-b border-neutral-100 pb-3">
-                Direct Channels
+                Shop Contact Details
               </h3>
 
               <div className="space-y-4 text-xs">
                 <div className="flex items-start gap-3.5">
                   <div className="w-9 h-9 rounded-xl bg-neutral-100 flex items-center justify-center shrink-0 text-neutral-800">
-                    <Mail className="w-4 h-4" />
+                    <Phone className="w-4 h-4" />
                   </div>
                   <div>
-                    <p className="font-bold text-neutral-900">Email Support</p>
+                    <p className="font-bold text-neutral-900">Phone</p>
                     <a
-                      href={`mailto:${settings?.email || 'support@alhamd-mobile.com'}`}
-                      className="text-neutral-500 hover:text-neutral-900"
+                      href={`tel:${displayPhone.replace(/\s+/g, '')}`}
+                      className="text-neutral-600 hover:text-neutral-950"
                     >
-                      {settings?.email || 'support@alhamd-mobile.com'}
+                      {displayPhone}
                     </a>
                   </div>
                 </div>
 
                 <div className="flex items-start gap-3.5">
                   <div className="w-9 h-9 rounded-xl bg-neutral-100 flex items-center justify-center shrink-0 text-neutral-800">
-                    <Phone className="w-4 h-4" />
+                    <Mail className="w-4 h-4" />
                   </div>
                   <div>
-                    <p className="font-bold text-neutral-900">Direct Telephone</p>
+                    <p className="font-bold text-neutral-900">Email</p>
                     <a
-                      href={`tel:${settings?.phone || '+923001234567'}`}
-                      className="text-neutral-500 hover:text-neutral-900"
+                      href={`mailto:${displayEmail}`}
+                      className="text-neutral-600 hover:text-neutral-950"
                     >
-                      {settings?.phone || '+92 300 1234567'}
+                      {displayEmail}
                     </a>
                   </div>
                 </div>
@@ -469,10 +450,10 @@ export default function ContactPage() {
                   </div>
                   <div>
                     <p className="font-bold text-neutral-900">
-                      {activeLocation?.shopName || 'Design Studio & Flagship'}
+                      {activeLocation?.shopName || storeName}
                     </p>
-                    <p className="text-neutral-500 leading-relaxed mt-0.5">
-                      {settings?.address || 'Shop # 12, Commercial Plaza, MM Alam Road, Gulberg III, Lahore, Pakistan'}
+                    <p className="text-neutral-600 leading-relaxed mt-0.5">
+                      {displayAddress}
                     </p>
                     {activeLocation?.googleMapsUrl && (
                       <a
@@ -493,16 +474,16 @@ export default function ContactPage() {
                     <Clock className="w-4 h-4" />
                   </div>
                   <div>
-                    <p className="font-bold text-neutral-900">Operating Hours</p>
-                    <p className="text-neutral-500 leading-relaxed mt-0.5 whitespace-pre-line">
-                      {settings?.businessHours || 'Mon – Sat: 10:00 AM – 10:00 PM PKT\nSun: 1:00 PM – 9:00 PM PKT'}
+                    <p className="font-bold text-neutral-900">Shop Hours</p>
+                    <p className="text-neutral-600 leading-relaxed mt-0.5 whitespace-pre-line">
+                      {displayHours}
                     </p>
                   </div>
                 </div>
 
                 {activeSocialAccounts.length > 0 && (
                   <div className="pt-3 border-t border-neutral-100">
-                    <p className="font-bold text-neutral-900 mb-2">Social Channels</p>
+                    <p className="font-bold text-neutral-900 mb-2">Direct Channels</p>
                     <div className="flex flex-wrap items-center gap-2">
                       {activeSocialAccounts.map((account) => {
                         const p = account.platform.toLowerCase();
@@ -512,12 +493,17 @@ export default function ContactPage() {
                             : account.url;
 
                         const badgeText =
-                          p === 'instagram' ? 'IG' :
-                          p === 'facebook' ? 'FB' :
-                          p === 'tiktok' ? 'TK' :
-                          p === 'youtube' ? 'YT' :
-                          p === 'whatsapp' ? 'WA' :
-                          account.name.slice(0, 2).toUpperCase();
+                          p === 'instagram'
+                            ? 'IG'
+                            : p === 'facebook'
+                              ? 'FB'
+                              : p === 'tiktok'
+                                ? 'TK'
+                                : p === 'youtube'
+                                  ? 'YT'
+                                  : p === 'whatsapp'
+                                    ? 'WA'
+                                    : account.name.slice(0, 2).toUpperCase();
 
                         return (
                           <a
@@ -537,37 +523,19 @@ export default function ContactPage() {
                     </div>
                   </div>
                 )}
-              </div>
-            </div>
 
-            {/* Quick FAQ Accordion */}
-            <div className="bg-neutral-50/70 p-6 sm:p-8 rounded-3xl border border-neutral-200/80 space-y-4">
-              <h3 className="text-sm font-bold text-neutral-950 uppercase tracking-tight flex items-center gap-2">
-                <MessageSquare className="w-4 h-4 text-neutral-500" />
-                <span>Frequently Asked Questions</span>
-              </h3>
-
-              <div className="space-y-2">
-                {faqs.map((faq, idx) => (
-                  <div key={idx} className="border border-neutral-200/80 rounded-2xl bg-white overflow-hidden">
-                    <button
-                      onClick={() => setOpenFaq(openFaq === idx ? null : idx)}
-                      className="w-full px-4 py-3 text-left font-semibold text-xs text-neutral-900 flex items-center justify-between gap-3 cursor-pointer"
+                <div className="pt-3 border-t border-neutral-100">
+                  <p className="text-neutral-600 leading-relaxed">
+                    Looking for delivery charges or return information? Read our{' '}
+                    <Link
+                      href="/shipping-returns"
+                      className="font-semibold text-neutral-950 underline underline-offset-2"
                     >
-                      <span>{faq.q}</span>
-                      <ChevronDown
-                        className={`w-3.5 h-3.5 text-neutral-400 transition-transform ${
-                          openFaq === idx ? 'rotate-180 text-neutral-950' : ''
-                        }`}
-                      />
-                    </button>
-                    {openFaq === idx && (
-                      <div className="px-4 pb-3.5 text-xs text-neutral-600 leading-relaxed border-t border-neutral-100 pt-2">
-                        {faq.a}
-                      </div>
-                    )}
-                  </div>
-                ))}
+                      Shipping &amp; Return Policy
+                    </Link>
+                    .
+                  </p>
+                </div>
               </div>
             </div>
           </div>

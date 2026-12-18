@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { isDbConfigured } from '@/lib/db/mysql';
 import { getAllPagesFromDb, savePageInDb } from '@/lib/db/repositories/pages';
 import { readPersistentPages, savePersistentPage } from '@/lib/db/pagesStorage';
+import { isRemovedPageSlug } from '@/lib/db/pagesServer';
 import { getAdminSessionAsync, hasAdminPermission, forbiddenResponse } from '@/lib/db/adminAuth';
 
 export const dynamic = 'force-dynamic';
@@ -31,6 +32,8 @@ export async function GET(request: NextRequest) {
     } else {
       pages = readPersistentPages();
     }
+
+    pages = pages.filter((p) => !isRemovedPageSlug(p?.slug) && !isRemovedPageSlug(p?.id));
 
     return NextResponse.json({ success: true, count: pages.length, pages });
   } catch (err: any) {

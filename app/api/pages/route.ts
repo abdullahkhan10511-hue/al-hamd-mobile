@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { isDbConfigured } from '@/lib/db/mysql';
 import { getAllPagesFromDb } from '@/lib/db/repositories/pages';
 import { readPersistentPages } from '@/lib/db/pagesStorage';
+import { isRemovedPageSlug } from '@/lib/db/pagesServer';
 import { getPublicCacheHeaders } from '@/lib/cacheControl';
 
 export async function GET(request: Request) {
@@ -18,6 +19,8 @@ export async function GET(request: Request) {
     } else {
       pages = readPersistentPages();
     }
+
+    pages = pages.filter((p) => !isRemovedPageSlug(p?.slug) && !isRemovedPageSlug(p?.id));
 
     return NextResponse.json(
       { success: true, count: pages.length, pages },

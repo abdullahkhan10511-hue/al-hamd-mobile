@@ -134,20 +134,12 @@ export const seedAnnouncements: AnnouncementItem[] = [
     displayOrder: 1,
   },
   {
-    id: 'ann-2',
-    text: 'Flash Sale: Up to 50% Off On GaN Fast Chargers & Power Banks — Code: FAST50',
-    link: '/shop?filter=sale',
-    linkText: 'Explore Deals',
-    active: true,
-    displayOrder: 2,
-  },
-  {
     id: 'ann-3',
     text: 'Cash on Delivery (COD) Available Nationwide Across Pakistan',
     link: '/shop',
     linkText: 'Order Today',
     active: true,
-    displayOrder: 3,
+    displayOrder: 2,
   },
 ];
 
@@ -157,9 +149,6 @@ export const seedNavigation: NavigationItem[] = [
   { id: 'nav-3', label: 'New Arrivals', href: '/new-arrivals', displayOrder: 3, visible: true },
   { id: 'nav-4', label: 'Best Sellers', href: '/best-sellers', displayOrder: 4, visible: true },
   { id: 'nav-5', label: 'Categories', href: '/categories', displayOrder: 5, visible: true },
-  { id: 'nav-6', label: 'About', href: '/about', displayOrder: 6, visible: true },
-  { id: 'nav-7', label: 'Contact', href: '/contact', displayOrder: 7, visible: true },
-  { id: 'nav-8', label: 'Deals', href: '/deals', displayOrder: 8, visible: true },
 ];
 
 // Target countdown 60 hours ahead from today

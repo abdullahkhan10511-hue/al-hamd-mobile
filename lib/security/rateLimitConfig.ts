@@ -29,7 +29,6 @@ export function getRateLimitConfig() {
     resetPasswordPostPerHour: parseLimit(env.RATE_LIMIT_RESET_PASSWORD_POST_PER_HOUR, 10),
     adminLoginPer15Min: parseLimit(env.RATE_LIMIT_ADMIN_LOGIN_PER_15MIN, 20),
     adminLoginEmailPer15Min: parseLimit(env.RATE_LIMIT_ADMIN_LOGIN_EMAIL_PER_15MIN, 5),
-    trackOrderPer10Min: parseLimit(env.RATE_LIMIT_TRACK_ORDER_PER_10MIN, 15),
     promoValidatePerMin: parseLimit(env.RATE_LIMIT_PROMO_VALIDATE_PER_MIN, 10),
     promoValidatePerHour: parseLimit(env.RATE_LIMIT_PROMO_VALIDATE_PER_HOUR, 30),
     reviewsPerHour: parseLimit(env.RATE_LIMIT_REVIEWS_PER_HOUR, 10),

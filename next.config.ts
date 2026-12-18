@@ -170,6 +170,36 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       {
+        source: '/track-order',
+        destination: '/contact',
+        permanent: true,
+      },
+      {
+        source: '/faq',
+        destination: '/contact',
+        permanent: true,
+      },
+      {
+        source: '/about',
+        destination: '/contact',
+        permanent: true,
+      },
+      {
+        source: '/shipping-policy',
+        destination: '/shipping-returns',
+        permanent: true,
+      },
+      {
+        source: '/refund-policy',
+        destination: '/shipping-returns',
+        permanent: true,
+      },
+      {
+        source: '/return-policy',
+        destination: '/shipping-returns',
+        permanent: true,
+      },
+      {
         source: '/admin/promotions',
         destination: '/admin/promo-codes',
         permanent: false,

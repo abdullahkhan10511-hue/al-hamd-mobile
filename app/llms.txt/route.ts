@@ -77,11 +77,11 @@ export async function GET() {
     `- [New Arrivals (${baseUrl}/new-arrivals)](${baseUrl}/new-arrivals)`,
     `- [Best Sellers (${baseUrl}/best-sellers)](${baseUrl}/best-sellers)`,
     `- [Contact Us (${baseUrl}/contact)](${baseUrl}/contact)`,
-    `- [About Us (${baseUrl}/about)](${baseUrl}/about)`,
-    `- [Shipping Policy (${baseUrl}/shipping-policy)](${baseUrl}/shipping-policy)`,
-    `- [Refund & Return Policy (${baseUrl}/refund-policy)](${baseUrl}/refund-policy)`,
+    `- [Shipping & Return Policy (${baseUrl}/shipping-returns)](${baseUrl}/shipping-returns)`,
+    `- [Privacy Policy (${baseUrl}/privacy-policy)](${baseUrl}/privacy-policy)`,
+    `- [Terms & Conditions (${baseUrl}/terms)](${baseUrl}/terms)`,
     ...publishedPages
-      .filter((p) => !['about', 'contact', 'shipping-policy', 'refund-policy'].includes(p.slug))
+      .filter((p) => !['about', 'contact', 'faq', 'track-order', 'shipping-policy', 'refund-policy', 'return-policy', 'shipping-returns', 'privacy-policy', 'terms'].includes(p.slug))
       .slice(0, 10)
       .map((p) => `- [${p.title}](${baseUrl}/${p.slug.replace(/^\//, '')})`),
     '',

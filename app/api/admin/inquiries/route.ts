@@ -40,7 +40,23 @@ export async function GET(request: NextRequest) {
     const page = parseInt(searchParams.get('page') || '1', 10);
     const limit = parseInt(searchParams.get('limit') || '50', 10);
 
-    fallbackInquiries = readFallbackInquiriesJsonl();
+    fallbackInquiries = readFallbackInquiriesJsonl().filter((item) => {
+      if (status && status !== ('ALL' as any) && item.status !== status) return false;
+      if (priority && priority !== ('ALL' as any) && item.priority !== priority) return false;
+      if (inquiryType && inquiryType !== ('ALL' as any) && item.inquiryType !== inquiryType) return false;
+      if (search && search.trim()) {
+        const q = search.trim().toLowerCase();
+        const hit =
+          item.name?.toLowerCase().includes(q) ||
+          item.phone?.toLowerCase().includes(q) ||
+          item.email?.toLowerCase().includes(q) ||
+          item.subject?.toLowerCase().includes(q) ||
+          item.referenceNo?.toLowerCase().includes(q) ||
+          item.orderNumber?.toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
 
     const [{ inquiries, total }, stats] = await Promise.all([
       getAllInquiriesFromDb({

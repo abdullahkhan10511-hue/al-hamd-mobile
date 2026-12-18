@@ -148,8 +148,8 @@ export function Footer({
       role="contentinfo"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* 4 Logical Production Columns */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10 lg:gap-12 pb-12">
+        {/* 3 Logical Production Columns */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-10 lg:gap-12 pb-12">
           {/* Column 1: BRAND / ABOUT & REAL CONTACT DETAILS */}
           <div className="space-y-4">
             <h3 className="text-sm font-bold uppercase tracking-wider text-white">
@@ -285,7 +285,7 @@ export function Footer({
             </ul>
           </div>
 
-          {/* Column 3: CUSTOMER CARE */}
+          {/* Column 3: CUSTOMER CARE & POLICIES */}
           <div>
             <h4 className="text-xs font-semibold uppercase tracking-widest text-neutral-400 mb-4">
               Customer Care
@@ -301,53 +301,12 @@ export function Footer({
               </li>
               <li>
                 <Link
-                  href="/track-order"
+                  href="/shipping-returns"
                   className="hover:text-white transition-colors inline-block py-0.5"
                 >
-                  Track Order
+                  Shipping &amp; Return Policy
                 </Link>
               </li>
-              <li>
-                <Link
-                  href="/faq"
-                  className="hover:text-white transition-colors inline-block py-0.5"
-                >
-                  FAQ
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/shipping-policy"
-                  className="hover:text-white transition-colors inline-block py-0.5"
-                >
-                  Shipping Policy
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/refund-policy"
-                  className="hover:text-white transition-colors inline-block py-0.5"
-                >
-                  Refund & Return Policy
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/about"
-                  className="hover:text-white transition-colors inline-block py-0.5"
-                >
-                  About Us
-                </Link>
-              </li>
-            </ul>
-          </div>
-
-          {/* Column 4: INFORMATION / LEGAL (Strictly public customer pages) */}
-          <div>
-            <h4 className="text-xs font-semibold uppercase tracking-widest text-neutral-400 mb-4">
-              Information
-            </h4>
-            <ul className="space-y-2.5 text-xs text-neutral-400">
               <li>
                 <Link
                   href="/privacy-policy"
@@ -361,7 +320,7 @@ export function Footer({
                   href="/terms"
                   className="hover:text-white transition-colors inline-block py-0.5"
                 >
-                  Terms & Conditions
+                  Terms &amp; Conditions
                 </Link>
               </li>
             </ul>

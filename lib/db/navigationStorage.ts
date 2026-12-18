@@ -42,9 +42,18 @@ export function writePersistentNavigation(items: NavigationItem[]): void {
   }
 }
 
+const EXCLUDED_NAV_HREFS = new Set(['/blog', '/about', '/contact', '/deals', '/faq', '/track-order']);
+const EXCLUDED_NAV_LABELS = new Set(['blog', 'about', 'about us', 'contact', 'contact us', 'deals', 'faq', 'track order']);
+
 function normalizeNavigationItems(raw: NavigationItem[]): NavigationItem[] {
   const items = (raw || [])
-    .filter((n) => n && typeof n === 'object' && n.label && n.href && n.href !== '/blog' && n.label?.toLowerCase() !== 'blog')
+    .filter((n) => {
+      if (!n || typeof n !== 'object' || !n.label || !n.href) return false;
+      const hrefLower = n.href.trim().toLowerCase().replace(/\/+$/, '') || '/';
+      const labelLower = n.label.trim().toLowerCase();
+      if (EXCLUDED_NAV_HREFS.has(hrefLower) || EXCLUDED_NAV_LABELS.has(labelLower)) return false;
+      return true;
+    })
     .map((n, index) => {
       let href = (n.href || '').trim();
       const label = (n.label || '').trim();

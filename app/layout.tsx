@@ -4,13 +4,14 @@ import './globals.css';
 import { Providers } from '@/components/Providers';
 import { Header } from '@/components/layout/Header';
 import { Footer } from '@/components/layout/Footer';
+import { WholesaleInquirySection } from '@/components/layout/WholesaleInquirySection';
 import { FloatingWhatsApp } from '@/components/ui/FloatingWhatsApp';
 import { getWhatsAppButtonSettings } from '@/lib/db/repositories/siteUiSettings';
 
 import { getServerStoreSettings as getStoreSettings, normalizeCanonicalUrl, resolveFaviconUrl } from '@/lib/db/settingsServer';
 import { getStoreSettingsFromDb } from '@/lib/db/repositories/settings';
 import { isDbConfigured } from '@/lib/db/mysql';
-import { StoreSettings, NavigationItem } from '@/types/admin';
+import { StoreSettings } from '@/types/admin';
 import { readPersistentNavigation } from '@/lib/db/navigationStorage';
 import { buildHeaderNavigation } from '@/lib/navigation/headerNav';
 import { readValidPublicAnnouncements } from '@/lib/db/announcementsStorage';
@@ -130,16 +131,16 @@ export async function generateMetadata(): Promise<Metadata> {
     Array.isArray(settings.seo?.keywords) && settings.seo.keywords.length > 0
       ? settings.seo.keywords
       : [
-          'mobile accessories',
-          'phone cases',
-          'screen protectors',
-          'fast chargers',
-          'charging cables',
-          'power banks',
-          'wireless chargers',
-          'TWS earbuds',
-          'al-hamd shop',
-        ];
+        'mobile accessories',
+        'phone cases',
+        'screen protectors',
+        'fast chargers',
+        'charging cables',
+        'power banks',
+        'wireless chargers',
+        'TWS earbuds',
+        'al-hamd shop',
+      ];
 
   return {
     metadataBase: new URL(canonicalUrl),
@@ -180,12 +181,12 @@ export async function generateMetadata(): Promise<Metadata> {
       icon: [
         ...(customFavicon && customFavicon !== '/favicon.ico'
           ? [
-              {
-                url: customFavicon,
-                sizes: customFavicon.endsWith('.ico') ? 'any' : '192x192',
-                type: customFavicon.endsWith('.ico') ? 'image/x-icon' : 'image/png',
-              },
-            ]
+            {
+              url: customFavicon,
+              sizes: customFavicon.endsWith('.ico') ? 'any' : '192x192',
+              type: customFavicon.endsWith('.ico') ? 'image/x-icon' : 'image/png',
+            },
+          ]
           : []),
         { url: '/favicon.ico', sizes: 'any', type: 'image/x-icon' },
       ],
@@ -232,9 +233,7 @@ export default async function RootLayout({
   const whatsappRes = await getWhatsAppButtonSettings().catch(() => null);
   const rawNav = readPersistentNavigation();
   const allPages = await getServerPages();
-
-  // Same rules as the Header in the browser (lib/navigation/headerNav.ts): visible=false hides every item
-  const initialNav = buildHeaderNavigation(rawNav, allPages).navItems;
+  const { navItems: initialNav } = buildHeaderNavigation(rawNav, allPages);
   const initialAnnounce = await readValidPublicAnnouncements().catch(() => []);
   const initialLocation = readPersistentLocations().find((l) => l.isActive) || null;
   const initialCategories = await loadServerCategories().catch(() => []);
@@ -318,6 +317,7 @@ export default async function RootLayout({
             initialCategories={initialCategories}
           />
           <main className="flex-1 pb-16 sm:pb-0">{children}</main>
+          <WholesaleInquirySection initialSettings={settings} />
           <Footer initialSettings={settings} initialLocation={initialLocation} />
           <FloatingWhatsApp initialSettings={whatsappRes?.settings} />
         </Providers>

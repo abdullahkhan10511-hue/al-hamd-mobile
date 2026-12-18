@@ -9,13 +9,24 @@ function getAnnouncementsFilePath(): string {
   return getDataFilePath('announcements.json');
 }
 
+const EXCLUDED_ANNOUNCEMENT_LINKS = new Set(['/about', '/contact', '/deals', '/faq', '/track-order']);
+
 function normalizeAnnouncements(raw: AnnouncementItem[]): AnnouncementItem[] {
-  const items = (raw || []).map((a) => {
-    if (a.text?.includes('Worldwide Shipping') || a.text?.includes('$50')) {
-      return { ...a, text: 'Free Nationwide Delivery on Orders Over Rs. 5,000' };
-    }
-    return a;
-  });
+  const items = (raw || [])
+    .filter((a) => {
+      if (!a || typeof a !== 'object') return false;
+      const link = String(a.link || '').trim().toLowerCase().replace(/\/+$/, '');
+      const linkText = String(a.linkText || '').trim().toLowerCase();
+      if (EXCLUDED_ANNOUNCEMENT_LINKS.has(link)) return false;
+      if (linkText === 'explore deals') return false;
+      return true;
+    })
+    .map((a) => {
+      if (a.text?.includes('Worldwide Shipping') || a.text?.includes('$50')) {
+        return { ...a, text: 'Free Nationwide Delivery on Orders Over Rs. 5,000' };
+      }
+      return a;
+    });
   return items.sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
 }
 

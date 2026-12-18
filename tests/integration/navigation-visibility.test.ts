@@ -41,7 +41,7 @@ describe('Navigation visibility after admin save (Local Test DB)', () => {
     fs.rmSync(TMP, { recursive: true, force: true });
   });
 
-  it('hide About, Contact, Deals → save → layout and Header data no longer contain them', async () => {
+  it('excludes removed nav entries and hides toggled nav items across layout and Header', async () => {
     const { readPersistentNavigation } = await import('../../lib/db/navigationStorage');
     const { buildHeaderNavigation } = await import('../../lib/navigation/headerNav');
     const { POST: adminSave } = await import('../../app/api/admin/navigation/route');
@@ -49,9 +49,13 @@ describe('Navigation visibility after admin save (Local Test DB)', () => {
 
     const start = readPersistentNavigation();
     const before = buildHeaderNavigation(start, pages).navItems.map((n) => n.href);
-    for (const href of ['/about', '/contact', '/deals']) assert.ok(before.includes(href), `${href} visible at start`);
+    for (const removed of ['/about', '/contact', '/deals', '/faq', '/track-order']) {
+      assert.ok(!before.includes(removed), `${removed} must not appear in navigation`);
+    }
 
-    const HIDE = ['/about', '/contact', '/deals'];
+    const HIDE = ['/new-arrivals', '/best-sellers', '/categories'];
+    for (const href of HIDE) assert.ok(before.includes(href), `${href} visible at start`);
+
     const updated = start.map((n) => (HIDE.includes(n.href) ? { ...n, visible: false } : n));
     const res = await adminSave(
       new NextRequest('http://localhost:3000/api/admin/navigation', {
@@ -69,8 +73,7 @@ describe('Navigation visibility after admin save (Local Test DB)', () => {
     // Root layout data (desktop menu) and mobile drawer
     const layout = buildHeaderNavigation(saved, pages);
     for (const href of HIDE) assert.ok(!layout.navItems.some((n) => n.href === href), `${href} not in header menu`);
-    assert.ok(!layout.mobilePages.some((p) => p.slug === 'about' || p.slug === 'contact'), 'not in mobile drawer');
-    assert.ok(layout.mobilePages.some((p) => p.slug === 'faq'), 'other mobile pages stay');
+    assert.ok(!layout.mobilePages.some((p) => p.slug === 'about' || p.slug === 'contact' || p.slug === 'faq'), 'removed pages not in mobile drawer');
     assert.ok(layout.navItems.length > 0);
 
     // Public API the Header re-checks: all items with flags, never cached for long

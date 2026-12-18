@@ -3,39 +3,45 @@
  * Client-safe: no server imports.
  *
  * Rules:
- *  - every item with visible === false is hidden (About, Contact, Deals included), desktop and mobile;
- *  - About also needs its page to be Published and allowed in the header;
- *  - published pages marked "show in header" are added only when the menu has no entry for that page
- *    (a hidden menu entry still counts, so hiding "Contact" cannot bring it back as a page link).
+ *  - removed/excluded links (About, Contact, Deals, FAQ, Track Order) are never rendered in header nav;
+ *  - every item with visible === false is hidden, desktop and mobile;
+ *  - published pages marked "show in header" are added only when not excluded and when the menu has no entry for that page.
  */
 import type { CustomPage, NavigationItem } from '@/types/admin';
 
 type PageLike = Pick<CustomPage, 'id' | 'slug' | 'title' | 'status' | 'order'> &
   Partial<Pick<CustomPage, 'showInHeader' | 'showInMobile'>>;
 
-const isAboutItem = (n: Pick<NavigationItem, 'href' | 'label'>) =>
-  n.href === '/about' || String(n.label || '').toLowerCase() === 'about';
+const EXCLUDED_NAV_HREFS = new Set(['/about', '/contact', '/deals', '/faq', '/track-order', '/blog']);
+const EXCLUDED_NAV_LABELS = new Set(['about', 'about us', 'contact', 'contact us', 'deals', 'faq', 'track order', 'blog']);
+const EXCLUDED_PAGE_SLUGS = new Set(['about', 'contact', 'deals', 'faq', 'track-order', 'shipping-policy', 'refund-policy', 'return-policy']);
+
+function isExcludedNavItem(n: Pick<NavigationItem, 'href' | 'label'>): boolean {
+  const href = String(n.href || '').trim().toLowerCase().replace(/\/+$/, '') || '/';
+  const label = String(n.label || '').trim().toLowerCase();
+  return EXCLUDED_NAV_HREFS.has(href) || EXCLUDED_NAV_LABELS.has(label);
+}
+
+function isExcludedPage(p: Pick<PageLike, 'id' | 'slug'>): boolean {
+  const slug = String(p.slug || '').trim().toLowerCase().replace(/^\//, '');
+  const id = String(p.id || '').trim().toLowerCase();
+  return EXCLUDED_PAGE_SLUGS.has(slug) || EXCLUDED_PAGE_SLUGS.has(id);
+}
 
 export function buildHeaderNavigation(
   rawNav: NavigationItem[],
   pages: PageLike[]
-): { navItems: NavigationItem[]; mobilePages: PageLike[]; isAboutEnabled: boolean } {
-  const aboutPage = pages.find((p) => p.id === 'about' || p.slug === 'about');
-  const aboutNavItem = rawNav.find(isAboutItem);
-  const isAboutNavVisible = aboutNavItem ? aboutNavItem.visible !== false : true;
-  const isAboutPageVisible = aboutPage ? aboutPage.status === 'Published' && aboutPage.showInHeader !== false : true;
-  const isAboutEnabled = isAboutNavVisible && isAboutPageVisible;
-
+): { navItems: NavigationItem[]; mobilePages: PageLike[] } {
   const baseNav = rawNav.filter((n) => {
     if (n.visible === false) return false;
-    if (isAboutItem(n)) return isAboutEnabled;
+    if (isExcludedNavItem(n)) return false;
     return true;
   });
 
   const pageNavItems: NavigationItem[] = pages
     .filter((p) => p.status === 'Published' && p.showInHeader)
+    .filter((p) => !isExcludedPage(p))
     .filter((p) => !rawNav.some((b) => b.href === `/${p.slug}` || b.href === p.slug))
-    .filter((p) => p.slug !== 'about' && p.id !== 'about')
     .map((p) => ({
       id: `page-nav-${p.id}`,
       label:
@@ -54,14 +60,9 @@ export function buildHeaderNavigation(
   const hiddenHrefs = new Set(rawNav.filter((n) => n.visible === false).map((n) => n.href));
   const mobilePages = pages.filter((p) => {
     if (p.status !== 'Published' || !p.showInMobile) return false;
-    if (p.slug === 'about' || p.id === 'about') {
-      if (!isAboutEnabled) return false;
-      if (navItems.some((n) => n.href === '/about')) return false;
-      return true;
-    }
-    // A page whose menu entry the admin switched off is hidden from the mobile drawer too
+    if (isExcludedPage(p)) return false;
     return !hiddenHrefs.has(`/${p.slug}`);
   });
 
-  return { navItems, mobilePages, isAboutEnabled };
+  return { navItems, mobilePages };
 }

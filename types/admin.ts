@@ -821,6 +821,7 @@ export interface ShopBill {
 // CUSTOMER INQUIRIES & COMPLAINTS SYSTEM TYPES
 // ==============================================================================
 export type InquiryType =
+  | 'wholesale'
   | 'General Question'
   | 'Product Inquiry'
   | 'Order Issue'

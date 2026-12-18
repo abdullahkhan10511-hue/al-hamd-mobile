@@ -214,9 +214,16 @@ export default function AdminInquiryDetailPage() {
           {/* Inquiry Subject & Message Box */}
           <div className="bg-white p-6 sm:p-7 rounded-3xl border border-neutral-200/80 shadow-2xs space-y-4">
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
-                Inquiry Subject
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
+                  Inquiry Subject
+                </span>
+                {inquiry.inquiryType === 'wholesale' && (
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold uppercase tracking-wider">
+                    Wholesale
+                  </span>
+                )}
+              </div>
               <h2 className="text-xl font-extrabold text-neutral-950 mt-1">
                 {inquiry.subject}
               </h2>

@@ -42,6 +42,7 @@ const PRIORITY_OPTIONS: { label: string; value: InquiryPriority | 'ALL' }[] = [
 
 const TYPE_OPTIONS: { label: string; value: InquiryType | 'ALL' }[] = [
   { label: 'All Inquiry Types', value: 'ALL' },
+  { label: 'Wholesale', value: 'wholesale' },
   { label: 'General Question', value: 'General Question' },
   { label: 'Product Inquiry', value: 'Product Inquiry' },
   { label: 'Order Issue', value: 'Order Issue' },
@@ -219,6 +220,17 @@ export default function AdminInquiriesPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSelectedType(selectedType === 'wholesale' ? 'ALL' : 'wholesale')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border font-semibold text-xs transition-colors shadow-2xs cursor-pointer ${
+              selectedType === 'wholesale'
+                ? 'bg-emerald-600 text-white border-emerald-600'
+                : 'bg-white text-emerald-800 border-emerald-200 hover:bg-emerald-50'
+            }`}
+          >
+            <span>Wholesale Only</span>
+          </button>
           <button
             onClick={() => fetchInquiries()}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-neutral-200 text-neutral-700 font-semibold text-xs hover:bg-neutral-50 transition-colors shadow-2xs cursor-pointer"
@@ -461,9 +473,15 @@ export default function AdminInquiriesPage() {
 
                     {/* Inquiry Details */}
                     <td className="py-3.5 px-4 max-w-xs">
-                      <div className="inline-block px-2 py-0.5 rounded-md bg-neutral-100 text-neutral-700 text-[10px] font-semibold mb-1">
-                        {inq.inquiryType}
-                      </div>
+                      {inq.inquiryType === 'wholesale' ? (
+                        <div className="inline-block px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold uppercase tracking-wider mb-1">
+                          Wholesale
+                        </div>
+                      ) : (
+                        <div className="inline-block px-2 py-0.5 rounded-md bg-neutral-100 text-neutral-700 text-[10px] font-semibold mb-1">
+                          {inq.inquiryType}
+                        </div>
+                      )}
                       <p className="font-semibold text-neutral-900 truncate">
                         {inq.subject}
                       </p>
