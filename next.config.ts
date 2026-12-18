@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { STOREFRONT_PERMANENT_REDIRECTS } from "./lib/navigation/redirects";
 
 /**
  * Builds safe image remotePatterns strictly restricted to:
@@ -169,36 +170,7 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
-      {
-        source: '/track-order',
-        destination: '/contact',
-        permanent: true,
-      },
-      {
-        source: '/faq',
-        destination: '/contact',
-        permanent: true,
-      },
-      {
-        source: '/about',
-        destination: '/contact',
-        permanent: true,
-      },
-      {
-        source: '/shipping-policy',
-        destination: '/shipping-returns',
-        permanent: true,
-      },
-      {
-        source: '/refund-policy',
-        destination: '/shipping-returns',
-        permanent: true,
-      },
-      {
-        source: '/return-policy',
-        destination: '/shipping-returns',
-        permanent: true,
-      },
+      ...STOREFRONT_PERMANENT_REDIRECTS,
       {
         source: '/admin/promotions',
         destination: '/admin/promo-codes',
