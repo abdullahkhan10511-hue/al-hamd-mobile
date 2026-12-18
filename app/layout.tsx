@@ -19,6 +19,7 @@ import { getServerPages } from '@/lib/db/pagesServer';
 import { readPersistentLocations } from '@/lib/db/locationStorage';
 import { getAllCategoriesFromDb } from '@/lib/db/repositories/categories';
 import { getServerActiveCategories } from '@/lib/db/categoriesServer';
+import { serializeJsonLd } from '@/lib/seo/jsonLd';
 import type { Category } from '@/types';
 
 export const revalidate = 60;
@@ -302,7 +303,7 @@ export default async function RootLayout({
       <head>
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+          dangerouslySetInnerHTML={{ __html: serializeJsonLd(structuredData) }}
         />
       </head>
       <body className="min-h-full flex flex-col bg-white text-neutral-900 selection:bg-neutral-950 selection:text-white overflow-x-hidden max-w-full">

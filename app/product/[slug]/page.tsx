@@ -8,7 +8,7 @@ import {
 import { ProductDetailClient } from '@/components/products/ProductDetailClient';
 import { DEFAULT_PRODUCT_IMAGE } from '@/lib/utils';
 import { sanitizeProductsForPublic } from '@/lib/productSanitizer';
-import { getAvailabilityDisplay } from '@/lib/catalog/availability';
+import { buildProductJsonLd, serializeJsonLd } from '@/lib/seo/jsonLd';
 import { isDbConfigured } from '@/lib/db/mysql';
 import { getStoreSettingsFromDb } from '@/lib/db/repositories/settings';
 
@@ -98,46 +98,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
     isDbConfigured() ? getStoreSettingsFromDb().catch(() => null) : Promise.resolve(null),
   ]);
   const allowZeroStock = storeSettings?.allowZeroStockOnlineOrders !== false;
-  const availability = getAvailabilityDisplay(product, { allowZeroStock });
-
-  const siteUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://alhamdshop.com';
-  const productUrl = `${siteUrl.replace(/\/$/, '')}/product/${encodeURIComponent(product.slug)}`;
-  const stockCount = product.shopStock ?? product.stock ?? 0;
-
-  // Schema.org Product structured data for Googlebot
-  const jsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'Product',
-    name: product.name,
-    image: product.images?.[0] || (product as any).image || DEFAULT_PRODUCT_IMAGE,
-    description: product.description || product.tagline || product.name,
-    sku: product.sku || `ALH-${product.id}`,
-    brand: {
-      '@type': 'Brand',
-      name: product.brand || 'AL-HAMD',
-    },
-    offers: {
-      '@type': 'Offer',
-      url: productUrl,
-      priceCurrency: 'PKR',
-      ...(Number(product.price) > 0 ? { price: Number(product.price) } : {}),
-      availability: availability.schemaUrl,
-      itemCondition: 'https://schema.org/NewCondition',
-      seller: {
-        '@type': 'Organization',
-        name: 'AL-HAMD SHOP',
-      },
-    },
-    ...(product.rating && product.reviewCount
-      ? {
-          aggregateRating: {
-            '@type': 'AggregateRating',
-            ratingValue: product.rating,
-            reviewCount: product.reviewCount,
-          },
-        }
-      : {}),
-  };
+  const jsonLd = buildProductJsonLd(product, { allowZeroStock });
 
   // Strip wholesale/super-wholesale prices from SSR RSC payload
   const safeProduct = sanitizeProductsForPublic([product], 'RETAIL')[0];
@@ -145,13 +106,10 @@ export default async function ProductDetailPage({ params }: PageProps) {
 
   return (
     <>
-      {/* JSON-LD Structured Data for Search Engines */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
-
-      {/* Interactive Product Details with Server Hydrated Initial Data */}
       <ProductDetailClient
         initialProduct={safeProduct}
         initialRelatedProducts={safeRelatedProducts}

@@ -8,6 +8,7 @@ import {
   getServerAllCategories,
 } from '@/lib/db/serverCatalog';
 import { CategoryPageClient } from '@/components/categories/CategoryPageClient';
+import { buildItemListJsonLd, serializeJsonLd } from '@/lib/seo/jsonLd';
 
 export const revalidate = 300;
 
@@ -91,13 +92,25 @@ export default async function CategoryPage({ params }: PageProps) {
     getServerAllCategories(),
   ]);
 
+  const itemListJsonLd = buildItemListJsonLd({
+    name: category.name,
+    url: `/category/${encodeURIComponent(category.slug)}`,
+    products: categoryData.products,
+  });
+
   return (
-    <CategoryPageClient
-      category={category}
-      initialProducts={categoryData.products}
-      initialTotal={categoryData.total}
-      allBrands={allBrands}
-      allCategories={allCategories}
-    />
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(itemListJsonLd) }}
+      />
+      <CategoryPageClient
+        category={category}
+        initialProducts={categoryData.products}
+        initialTotal={categoryData.total}
+        allBrands={allBrands}
+        allCategories={allCategories}
+      />
+    </>
   );
 }

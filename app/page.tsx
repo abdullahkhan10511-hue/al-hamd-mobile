@@ -24,6 +24,7 @@ import { getHomepageAnimationsSettings } from '@/lib/db/repositories/siteUiSetti
 import { getActiveDealsFromDb } from '@/lib/db/repositories/deals';
 import { getDeals, isDealCurrentlyActive } from '@/lib/db/deals';
 import { readPersistentLocations } from '@/lib/db/locationStorage';
+import { buildItemListJsonLd, serializeJsonLd } from '@/lib/seo/jsonLd';
 
 export const revalidate = 60; // 60-second ISR safety net for admin updates
 
@@ -153,10 +154,21 @@ export default async function HomePage() {
     }
   };
 
+  const homeItemListJsonLd = buildItemListJsonLd({
+    name: carouselData.heading || 'Weekly Best Sellers',
+    url: '/',
+    products: [...carouselData.products, ...bestSellers, ...newArrivals],
+    maxItems: 16,
+  });
+
   return (
-    <div>
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(homeItemListJsonLd) }}
+      />
       <HomePageClientSync />
       {sections.map((s) => renderSection(s.id))}
-    </div>
+    </>
   );
 }
