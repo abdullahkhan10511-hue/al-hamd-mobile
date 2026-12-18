@@ -11,14 +11,25 @@ test.describe('Home 3D Hero Carousel (swipe, side-tap to front, front-tap opens 
     await expect(hero).toBeVisible({ timeout: 15_000 });
     await page.waitForTimeout(800);
 
-    // Save viewport screenshot to .tmp/ for visual verification
+    // Save hero viewport screenshot to .tmp/ for visual verification
     fs.mkdirSync('.tmp', { recursive: true });
     const vp = page.viewportSize();
-    const shotName =
-      testInfo.project.name === 'mobile-375' || (vp && vp.width <= 480)
-        ? '.tmp/hero-mobile-375x812.png'
-        : '.tmp/hero-desktop-1440x900.png';
-    await page.screenshot({ path: shotName, fullPage: false });
+    const isMobile = testInfo.project.name === 'mobile-375' || (vp && vp.width <= 480);
+    const heroShot = isMobile ? '.tmp/hero-mobile-375x812.png' : '.tmp/hero-desktop-1440x900.png';
+    await page.screenshot({ path: heroShot, fullPage: false });
+
+    // Scroll to Wholesale section and save screenshot to .tmp/
+    const wholesaleSection = page.locator('[data-wholesale-section]').first();
+    await wholesaleSection.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    const wholesaleShot = isMobile
+      ? '.tmp/wholesale-mobile-375x812.png'
+      : '.tmp/wholesale-desktop-1440x900.png';
+    await wholesaleSection.screenshot({ path: wholesaleShot });
+
+    // Scroll back to top for hero interaction checks
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(200);
 
     const frontCard = hero.locator('[data-carousel-card][data-is-front="true"]').first();
     await expect(frontCard).toBeVisible();

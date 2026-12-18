@@ -164,23 +164,17 @@ export function WeeklyBestSellersHero({
       onBlurCapture={() => setIsPaused(false)}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className="relative w-full overflow-hidden bg-gradient-to-b from-[#ffffff] to-[#eef0f3] text-[#111111] pt-[78px] sm:pt-[88px] pb-8 sm:pb-10 flex flex-col items-center select-none focus:outline-none"
+      className="relative w-full overflow-hidden bg-neutral-950 text-white pt-[78px] sm:pt-[88px] pb-8 sm:pb-10 flex flex-col items-center select-none focus:outline-none"
     >
-      {/* Subtle radial glow behind the front card */}
+      {/* Very subtle soft glow behind the front card */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_55%_55%_at_50%_58%,rgba(255,255,255,0.95)_0%,rgba(255,255,255,0.45)_45%,rgba(238,240,243,0)_80%)]"
-      />
-
-      {/* Smooth bottom blend into the next section */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-b from-transparent to-[#fafafa]/80"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_46%_48%_at_50%_58%,rgba(255,255,255,0.13)_0%,rgba(255,255,255,0.03)_42%,rgba(10,10,10,0)_76%)]"
       />
 
       {/* Heading strictly ABOVE the carousel (no badge, never overlapping any card) */}
       <div className="relative z-20 w-full max-w-5xl mx-auto px-4 sm:px-6 text-center mb-4 sm:mb-6">
-        <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-[#111111] leading-tight">
+        <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-white leading-tight">
           {displayHeading}
         </h1>
       </div>
@@ -193,7 +187,7 @@ export function WeeklyBestSellersHero({
             type="button"
             onClick={goPrev}
             aria-label="Previous product"
-            className="absolute left-2 sm:left-5 lg:left-8 z-40 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white hover:bg-neutral-50 border border-neutral-200/80 text-[#111111] shadow-[0_6px_20px_rgba(17,17,17,0.12)] flex items-center justify-center transition-all hover:scale-105 cursor-pointer"
+            className="absolute left-2 sm:left-5 lg:left-8 z-40 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer shadow-lg"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
@@ -226,13 +220,13 @@ export function WeeklyBestSellersHero({
                 const sign = diff > 0 ? 1 : -1;
                 const rotY = diff > 0 ? -25 : 25;
                 transform = `perspective(1200px) translateX(calc(${sign} * var(--card-x1))) rotateY(${rotY}deg) scale(0.85)`;
-                opacity = 0.85;
+                opacity = 0.78;
                 zIndex = 20;
               } else if (isOuterSide) {
                 const sign = diff > 0 ? 1 : -1;
                 const rotY = diff > 0 ? -32 : 32;
                 transform = `perspective(1200px) translateX(calc(${sign} * var(--card-x2))) rotateY(${rotY}deg) scale(0.7)`;
-                opacity = 0.5;
+                opacity = 0.4;
                 zIndex = 10;
               }
 
@@ -294,8 +288,8 @@ export function WeeklyBestSellersHero({
                     }}
                     className={`group flex flex-col h-full w-full rounded-2xl sm:rounded-3xl overflow-hidden bg-white text-[#111111] border transition-shadow ${
                       isFront
-                        ? 'border-neutral-200/90 shadow-[0_22px_50px_rgba(17,17,17,0.14)]'
-                        : 'border-neutral-200/70 shadow-[0_12px_30px_rgba(17,17,17,0.08)]'
+                        ? 'border-white shadow-[0_24px_60px_rgba(0,0,0,0.65)] ring-1 ring-white/30'
+                        : 'border-white/80 shadow-[0_14px_34px_rgba(0,0,0,0.45)]'
                     }`}
                   >
                     {/* Square White Image Area */}
@@ -357,7 +351,7 @@ export function WeeklyBestSellersHero({
             type="button"
             onClick={goNext}
             aria-label="Next product"
-            className="absolute right-2 sm:right-5 lg:right-8 z-40 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white hover:bg-neutral-50 border border-neutral-200/80 text-[#111111] shadow-[0_6px_20px_rgba(17,17,17,0.12)] flex items-center justify-center transition-all hover:scale-105 cursor-pointer"
+            className="absolute right-2 sm:right-5 lg:right-8 z-40 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer shadow-lg"
           >
             <ChevronRight className="w-5 h-5" />
           </button>
@@ -377,7 +371,7 @@ export function WeeklyBestSellersHero({
                 aria-label={`Show ${product.name}`}
                 aria-current={active ? 'true' : undefined}
                 className={`h-2 rounded-full transition-all cursor-pointer ${
-                  active ? 'w-6 bg-[#111111]' : 'w-2 bg-neutral-400 hover:bg-neutral-600'
+                  active ? 'w-6 bg-white' : 'w-2 bg-white/30 hover:bg-white/60'
                 }`}
               />
             );

@@ -29,7 +29,7 @@ export function getStoreWhatsAppNumber(): string {
  */
 export function buildProductInquiryWhatsAppUrl(product: { id?: string; name: string; slug: string }): string {
   const number = getStoreWhatsAppNumber();
-  const domain = typeof window !== 'undefined' ? window.location.origin : 'https://alhamdshop.com';
+  const domain = (process.env.NEXT_PUBLIC_APP_URL || 'https://alhamdshop.com').replace(/\/+$/, '');
   const productUrl = product.slug?.trim()
     ? `${domain}/product/${encodeURIComponent(product.slug.trim())}`
     : `${domain}/p/${encodeURIComponent(product.id || '')}`;
