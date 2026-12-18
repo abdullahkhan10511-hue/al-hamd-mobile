@@ -164,7 +164,7 @@ export function WeeklyBestSellersHero({
       onBlurCapture={() => setIsPaused(false)}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className="relative w-full overflow-hidden bg-neutral-950 text-white pt-[78px] sm:pt-[88px] pb-8 sm:pb-10 flex flex-col items-center select-none focus:outline-none"
+      className="relative w-full overflow-hidden bg-neutral-950 text-white pt-[78px] sm:pt-[88px] lg:pt-[74px] pb-8 sm:pb-10 lg:pb-5 flex flex-col items-center select-none focus:outline-none"
     >
       {/* Very subtle soft glow behind the front card */}
       <div
@@ -173,29 +173,29 @@ export function WeeklyBestSellersHero({
       />
 
       {/* Heading strictly ABOVE the carousel (no badge, never overlapping any card) */}
-      <div className="relative z-20 w-full max-w-5xl mx-auto px-4 sm:px-6 text-center mb-4 sm:mb-6">
+      <div className="relative z-20 w-full max-w-5xl mx-auto px-4 sm:px-6 text-center mb-4 sm:mb-6 lg:mb-3">
         <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-white leading-tight">
           {displayHeading}
         </h1>
       </div>
 
       {/* 3D Carousel Stage — flat stacking context with per-card perspective so z-index strictly orders front > side > outer */}
-      <div className="relative z-10 w-full max-w-[1380px] mx-auto px-4 sm:px-8 flex items-center justify-center">
+      <div className="relative z-10 w-full max-w-[1380px] lg:max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-14 flex items-center justify-center">
         {/* Left Arrow */}
         {count > 1 && (
           <button
             type="button"
             onClick={goPrev}
             aria-label="Previous product"
-            className="hidden min-[641px]:flex absolute left-2 sm:left-5 lg:left-8 z-40 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white backdrop-blur-md items-center justify-center transition-colors cursor-pointer shadow-lg"
+            className="hidden min-[641px]:flex absolute left-2 sm:left-5 lg:left-3 z-[60] w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white backdrop-blur-md items-center justify-center transition-colors cursor-pointer shadow-lg"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
         )}
 
         {/* Stage */}
-        <div className="relative w-full h-[270px] min-[641px]:h-[440px] flex items-center justify-center [--card-x1:155px] [--card-x2:265px] sm:[--card-x1:225px] sm:[--card-x2:385px] lg:[--card-x1:280px] lg:[--card-x2:485px]">
-          <div className="relative w-[230px] h-[256px] min-[641px]:w-[300px] min-[641px]:h-[420px]">
+        <div className="relative w-full h-[270px] min-[641px]:h-[440px] lg:h-[520px] xl:h-[545px] flex items-center justify-center [--card-x1:155px] [--card-x2:265px] sm:[--card-x1:225px] sm:[--card-x2:385px] lg:[--card-x1:260px] lg:[--card-x2:395px] xl:[--card-x1:295px] xl:[--card-x2:440px] min-[1420px]:[--card-x1:330px] min-[1420px]:[--card-x2:495px]">
+          <div className="relative w-[230px] h-[256px] min-[641px]:w-[300px] min-[641px]:h-[420px] lg:w-[400px] lg:h-[505px] xl:w-[460px] xl:h-[530px]">
             {products.map((product, index) => {
               let diff = (index - activeIndex) % count;
               if (diff < 0) diff += count;
@@ -224,14 +224,14 @@ export function WeeklyBestSellersHero({
                 const rotY = diff > 0 ? -25 : 25;
                 transform = `perspective(1200px) translateX(calc(${sign} * var(--card-x1))) rotateY(${rotY}deg) scale(0.85)`;
                 opacity = 1;
-                filter = 'brightness(0.75)';
+                filter = 'brightness(0.90)';
                 zIndex = 40;
               } else if (isOuterSide) {
                 const sign = diff > 0 ? 1 : -1;
                 const rotY = diff > 0 ? -32 : 32;
                 transform = `perspective(1200px) translateX(calc(${sign} * var(--card-x2))) rotateY(${rotY}deg) scale(0.7)`;
                 opacity = 1;
-                filter = 'brightness(0.45)';
+                filter = 'brightness(0.62)';
                 zIndex = 30;
               }
 
@@ -298,16 +298,16 @@ export function WeeklyBestSellersHero({
                         : 'border-white/80 shadow-[0_14px_34px_rgba(0,0,0,0.45)]'
                     }`}
                   >
-                    {/* White Image Area (compact on <=640px, square on desktop) */}
-                    <div className="relative w-full h-[172px] min-[641px]:h-auto min-[641px]:aspect-square bg-white overflow-hidden shrink-0 border-b border-neutral-100 flex items-center justify-center">
+                    {/* White Image Area (compact on <=640px, square on tablet, large low-whitespace frame on desktop) */}
+                    <div className="relative w-full h-[172px] min-[641px]:h-auto min-[641px]:aspect-square lg:aspect-auto lg:h-[405px] xl:h-[425px] bg-white overflow-hidden shrink-0 border-b border-neutral-100 flex items-center justify-center">
                       <Image
                         src={imageSrc}
                         alt={product.name}
                         fill
                         priority={isFront}
                         loading={isFront ? 'eager' : 'lazy'}
-                        sizes="(max-width: 640px) 230px, 300px"
-                        className="object-contain object-center p-1.5 min-[641px]:p-4 transition-transform duration-300 group-hover:scale-105"
+                        sizes="(max-width: 640px) 230px, (max-width: 1024px) 300px, 460px"
+                        className="object-contain object-center p-1.5 min-[641px]:p-4 lg:p-2 transition-transform duration-300 group-hover:scale-105"
                         onError={() => {
                           setFailedImages((prev) => ({ ...prev, [product.id]: true }));
                         }}
@@ -315,19 +315,19 @@ export function WeeklyBestSellersHero({
                     </div>
 
                     {/* Product Name (max 2 lines + ellipsis) & Price */}
-                    <div className="flex-1 flex flex-col justify-start gap-1.5 min-[641px]:gap-0 min-[641px]:justify-between px-3 py-2.5 min-[641px]:p-4 bg-white min-h-0">
-                      <h2 className="text-xs sm:text-sm font-bold text-[#111111] line-clamp-2 overflow-hidden text-ellipsis leading-snug">
+                    <div className="flex-1 flex flex-col justify-start gap-1.5 min-[641px]:gap-0 min-[641px]:justify-between px-3 py-2.5 min-[641px]:p-4 lg:px-5 lg:py-3.5 bg-white min-h-0">
+                      <h2 className="text-xs sm:text-sm lg:text-base font-bold text-[#111111] line-clamp-2 overflow-hidden text-ellipsis leading-snug">
                         {product.name}
                       </h2>
 
-                      <div className="pt-0 min-[641px]:pt-2 flex items-baseline gap-2 flex-wrap">
+                      <div className="pt-0 min-[641px]:pt-2 lg:pt-1.5 flex items-baseline gap-2 flex-wrap">
                         {isPriceOnRequest ? (
-                          <span className="text-xs sm:text-sm font-semibold text-neutral-600">
+                          <span className="text-xs sm:text-sm lg:text-base font-semibold text-neutral-600">
                             Price on Request
                           </span>
                         ) : (
                           <>
-                            <span className="text-sm sm:text-base font-extrabold text-[#111111]">
+                            <span className="text-sm sm:text-base lg:text-lg font-extrabold text-[#111111]">
                               {formatPrice(effectivePrice)}
                             </span>
                             {showRetailStrikethrough && (
@@ -357,7 +357,7 @@ export function WeeklyBestSellersHero({
             type="button"
             onClick={goNext}
             aria-label="Next product"
-            className="hidden min-[641px]:flex absolute right-2 sm:right-5 lg:right-8 z-40 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white backdrop-blur-md items-center justify-center transition-colors cursor-pointer shadow-lg"
+            className="hidden min-[641px]:flex absolute right-2 sm:right-5 lg:right-3 z-[60] w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white backdrop-blur-md items-center justify-center transition-colors cursor-pointer shadow-lg"
           >
             <ChevronRight className="w-5 h-5" />
           </button>
@@ -366,7 +366,7 @@ export function WeeklyBestSellersHero({
 
       {/* Dot Indicators */}
       {count > 1 && (
-        <div className="relative z-20 mt-4 sm:mt-5 flex items-center justify-center gap-2 px-4">
+        <div className="relative z-20 mt-4 sm:mt-5 lg:mt-3 flex items-center justify-center gap-2 px-4">
           {products.map((product, idx) => {
             const active = idx === activeIndex;
             return (

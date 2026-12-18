@@ -18,6 +18,18 @@ test.describe('Home 3D Hero Carousel (swipe, side-tap to front, front-tap opens 
     const heroShot = isMobile ? '.tmp/hero-mobile-375x812.png' : '.tmp/hero-desktop-1440x900.png';
     await page.screenshot({ path: heroShot, fullPage: false });
 
+    // On desktop, also verify 1366x768 fits cleanly on screen with nothing cut off
+    if (!isMobile) {
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: '.tmp/hero-desktop-1366x768.png', fullPage: false });
+      const heroBox = await hero.boundingBox();
+      expect(heroBox).not.toBeNull();
+      expect(heroBox!.y + heroBox!.height).toBeLessThanOrEqual(768);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(300);
+    }
+
     // Scroll to Wholesale section and save screenshot to .tmp/
     const wholesaleSection = page.locator('[data-wholesale-section]').first();
     await wholesaleSection.scrollIntoViewIfNeeded();
