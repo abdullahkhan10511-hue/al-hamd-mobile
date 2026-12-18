@@ -46,6 +46,30 @@ test.describe('Home 3D Hero Carousel (swipe, side-tap to front, front-tap opens 
       await expect(nextArrow).toBeVisible();
     }
 
+    // Verify explicit z-index stacking (front 50 > side 40 > outer 30), opaque visible cards, and no translateZ
+    const stackingCheck = await hero.evaluate((section) => {
+      const cards = Array.from(section.querySelectorAll<HTMLElement>('[data-carousel-card][data-card-visible="true"]'));
+      return cards.map((card) => {
+        const cs = window.getComputedStyle(card);
+        return {
+          isFront: card.getAttribute('data-is-front') === 'true',
+          zIndex: Number(cs.zIndex || card.style.zIndex || 0),
+          opacity: Number(cs.opacity),
+          inlineTransform: card.style.transform || '',
+        };
+      });
+    });
+    const frontZ = stackingCheck.filter((c) => c.isFront).map((c) => c.zIndex);
+    const nonFrontZ = stackingCheck.filter((c) => !c.isFront).map((c) => c.zIndex);
+    expect(frontZ).toEqual([50]);
+    for (const z of nonFrontZ) {
+      expect([30, 40]).toContain(z);
+    }
+    for (const c of stackingCheck) {
+      expect(c.opacity).toBe(1);
+      expect(c.inlineTransform).not.toMatch(/translateZ/i);
+    }
+
     // 1. Touch swipe left on hero -> rotates to next item without navigating away
     await hero.evaluate((el) => {
       const rect = el.getBoundingClientRect();

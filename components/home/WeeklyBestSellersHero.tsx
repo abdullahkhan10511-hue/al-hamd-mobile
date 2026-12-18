@@ -207,27 +207,32 @@ export function WeeklyBestSellersHero({
               const isOuterSide = absDiff === 2;
               const isVisibleCard = absDiff <= 2;
 
-              // Per-card perspective guarantees strict z-index stacking (front 30 > side 20 > outer 10)
+              // Per-card perspective in a flat stacking context guarantees strict z-index stacking (front 50 > side 40 > outer 30)
+              // Visible cards stay opaque (opacity: 1) and use brightness() dimming so outer cards never bleed through side cards.
               let transform = 'perspective(1200px) translateX(0px) scale(0.5)';
               let opacity = 0;
+              let filter = 'none';
               let zIndex = 0;
 
               if (isFront) {
                 transform = 'perspective(1200px) translateX(0px) rotateY(0deg) scale(1)';
                 opacity = 1;
-                zIndex = 30;
+                filter = 'none';
+                zIndex = 50;
               } else if (isInnerSide) {
                 const sign = diff > 0 ? 1 : -1;
                 const rotY = diff > 0 ? -25 : 25;
                 transform = `perspective(1200px) translateX(calc(${sign} * var(--card-x1))) rotateY(${rotY}deg) scale(0.85)`;
-                opacity = 0.78;
-                zIndex = 20;
+                opacity = 1;
+                filter = 'brightness(0.75)';
+                zIndex = 40;
               } else if (isOuterSide) {
                 const sign = diff > 0 ? 1 : -1;
                 const rotY = diff > 0 ? -32 : 32;
                 transform = `perspective(1200px) translateX(calc(${sign} * var(--card-x2))) rotateY(${rotY}deg) scale(0.7)`;
-                opacity = 0.4;
-                zIndex = 10;
+                opacity = 1;
+                filter = 'brightness(0.45)';
+                zIndex = 30;
               }
 
               const rawImg = getCardImageSrc(product);
@@ -261,6 +266,7 @@ export function WeeklyBestSellersHero({
                     inset: 0,
                     transform,
                     opacity,
+                    filter,
                     zIndex,
                     visibility: isVisibleCard ? 'visible' : 'hidden',
                     pointerEvents: isVisibleCard ? 'auto' : 'none',
@@ -268,8 +274,8 @@ export function WeeklyBestSellersHero({
                     WebkitBackfaceVisibility: 'hidden',
                     transition: prefersReducedMotion
                       ? 'none'
-                      : 'transform 550ms cubic-bezier(0.22, 1, 0.36, 1), opacity 450ms ease',
-                    willChange: isVisibleCard ? 'transform, opacity' : 'auto',
+                      : 'transform 550ms cubic-bezier(0.22, 1, 0.36, 1), opacity 450ms ease, filter 450ms ease',
+                    willChange: isVisibleCard ? 'transform, opacity, filter' : 'auto',
                   }}
                 >
                   <Link

@@ -98,6 +98,8 @@ export async function POST(request: NextRequest) {
       revalidatePath('/checkout');
       revalidatePath('/admin/payment-methods');
       revalidatePath('/api/payment-methods');
+      revalidatePath('/shipping-returns');
+      revalidatePath('/terms');
     } catch (revalErr) {
       console.warn('Payment methods revalidation note:', revalErr);
     }

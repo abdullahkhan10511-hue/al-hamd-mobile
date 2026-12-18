@@ -104,7 +104,7 @@ export function AnnouncementBar({
 
         <div className="hidden sm:flex items-center gap-4 text-[11px] text-neutral-400">
           <Link href="/contact" className="hover:text-white transition-colors">
-            24/7 Support
+            Support: Mon–Sat 10am–10pm
           </Link>
           <span className="text-neutral-700">|</span>
           <span className="text-neutral-300 font-mono font-semibold">

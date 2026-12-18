@@ -16,7 +16,7 @@ const trustItems = [
   {
     icon: Truck,
     title: 'Fast Delivery Across Pakistan',
-    description: 'Dispatched within 24 hours with live courier tracking nationwide',
+    description: 'Dispatched within 24 hours',
   },
   {
     icon: ShieldCheck,

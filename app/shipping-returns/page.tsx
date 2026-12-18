@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { getPolicyStoreFacts } from '@/lib/db/policyData';
 
-export const revalidate = 300;
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'Shipping & Return Policy',
@@ -101,7 +101,7 @@ export default async function ShippingReturnsPage() {
           <section className="space-y-3">
             <h2 className="text-lg font-bold text-neutral-950">5. Returns, Exchanges &amp; Damaged Items</h2>
             <p>
-              If your order arrives damaged, defective, or different from what you ordered, please contact us as soon as possible with your order number and a short description of the issue.
+              We offer a <strong>7-day return/replacement for damaged, defective or wrong items</strong>. If your order arrives damaged, defective, or different from what you ordered, please contact us within 7 days of delivery with your order number and a short description of the issue.
             </p>
             <p>
               Please keep the item and its original packaging until our team reviews your request and confirms the next steps for a return, replacement, or refund.

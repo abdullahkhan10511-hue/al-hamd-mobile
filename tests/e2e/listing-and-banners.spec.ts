@@ -167,7 +167,7 @@ test.describe('Step 31: Listing Stability & Light Page Headers', () => {
     expect(manifestJson.name).toBeTruthy();
 
     await page.goto(`${BASE_URL}/return-policy`, { waitUntil: 'domcontentloaded' });
-    expect(page.url()).toContain('/refund-policy');
+    expect(page.url()).toContain('/shipping-returns');
 
     for (const route of ['/faq', '/track-order', '/about', '/contact', '/search?q=charger']) {
       await page.goto(`${BASE_URL}${route}`, { waitUntil: 'domcontentloaded' });

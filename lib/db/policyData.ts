@@ -33,7 +33,9 @@ export async function getPolicyStoreFacts(): Promise<PolicyStoreFacts> {
   let enabledPaymentMethods: PaymentMethodConfig[] = [];
   try {
     const paymentConfig = readPersistentPaymentConfig();
-    enabledPaymentMethods = (paymentConfig.methods || []).filter((m) => m.enabled !== false);
+    enabledPaymentMethods = (paymentConfig.methods || [])
+      .filter((m) => m.enabled === true && m.isConfigured !== false)
+      .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
   } catch {
     enabledPaymentMethods = [];
   }

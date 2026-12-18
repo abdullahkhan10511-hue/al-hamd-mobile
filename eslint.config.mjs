@@ -16,6 +16,9 @@ const eslintConfig = defineConfig([
     "scratch/**",
     "_security_backups/**",
     "data/**",
+    ".tmp/**",
+    "test-results/**",
+    "playwright-report/**",
   ]),
   {
     rules: {
