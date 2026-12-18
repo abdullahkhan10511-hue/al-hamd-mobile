@@ -114,6 +114,9 @@ export function WeeklyBestSellersHero({
       const dy = touch.clientY - startY;
       if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy)) {
         swipedRef.current = true;
+        window.setTimeout(() => {
+          swipedRef.current = false;
+        }, 250);
         if (dx < 0) {
           goNext();
         } else {
@@ -246,6 +249,10 @@ export function WeeklyBestSellersHero({
               return (
                 <div
                   key={product.id}
+                  data-carousel-card=""
+                  data-card-index={index}
+                  data-is-front={isFront ? 'true' : 'false'}
+                  data-card-side={diff === 0 ? 'front' : diff > 0 ? 'right' : 'left'}
                   aria-hidden={!isFront && !isNearSide}
                   style={{
                     position: 'absolute',
@@ -267,6 +274,11 @@ export function WeeklyBestSellersHero({
                     onClick={(e) => {
                       if (swipedRef.current) {
                         e.preventDefault();
+                        return;
+                      }
+                      if (!isFront) {
+                        e.preventDefault();
+                        setActiveIndex(index);
                       }
                     }}
                     className={`group flex flex-col h-full w-full rounded-3xl overflow-hidden bg-white text-neutral-950 border transition-shadow ${

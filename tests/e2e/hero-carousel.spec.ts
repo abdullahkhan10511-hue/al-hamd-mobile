@@ -1,0 +1,82 @@
+import { test, expect } from '@playwright/test';
+
+test.describe('Home 3D Hero Carousel (swipe, side-tap to front, front-tap opens product)', () => {
+  test('swipe only rotates, tapping a side item brings it to front, tapping front item opens product', async ({
+    page,
+  }) => {
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+
+    const hero = page.locator('section[aria-roledescription="carousel"]').first();
+    await expect(hero).toBeVisible({ timeout: 15_000 });
+
+    const frontCard = hero.locator('[data-carousel-card][data-is-front="true"]').first();
+    await expect(frontCard).toBeVisible();
+    const initialIndex = await frontCard.getAttribute('data-card-index');
+
+    // 1. Touch swipe left on hero -> rotates to next item without navigating away
+    await hero.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      const y = rect.top + rect.height * 0.55;
+      const startX = rect.left + rect.width * 0.78;
+      const endX = rect.left + rect.width * 0.22;
+      const startTouch = new Touch({
+        identifier: 1,
+        target: el,
+        clientX: startX,
+        clientY: y,
+        pageX: startX,
+        pageY: y,
+      });
+      const endTouch = new Touch({
+        identifier: 1,
+        target: el,
+        clientX: endX,
+        clientY: y,
+        pageX: endX,
+        pageY: y,
+      });
+      el.dispatchEvent(
+        new TouchEvent('touchstart', {
+          bubbles: true,
+          cancelable: true,
+          touches: [startTouch],
+          changedTouches: [startTouch],
+        })
+      );
+      el.dispatchEvent(
+        new TouchEvent('touchend', {
+          bubbles: true,
+          cancelable: true,
+          touches: [],
+          changedTouches: [endTouch],
+        })
+      );
+    });
+
+    await expect(hero.locator('[data-carousel-card][data-is-front="true"]').first()).not.toHaveAttribute(
+      'data-card-index',
+      initialIndex || ''
+    );
+    expect(new URL(page.url()).pathname).toBe('/');
+    await page.waitForTimeout(300);
+
+    // 2. Tapping a side item brings it to front without navigating away
+    const rightSideCard = hero.locator('[data-carousel-card][data-card-side="right"]').first();
+    const targetIndex = await rightSideCard.getAttribute('data-card-index');
+    expect(targetIndex).not.toBeNull();
+
+    await rightSideCard.locator('a').first().evaluate((el) => (el as HTMLElement).click());
+    await expect(hero.locator('[data-carousel-card][data-is-front="true"]').first()).toHaveAttribute(
+      'data-card-index',
+      targetIndex!
+    );
+    expect(new URL(page.url()).pathname).toBe('/');
+    await page.waitForTimeout(700);
+
+    // 3. Tapping the front item opens its product page
+    const activeFrontLink = hero.locator('[data-carousel-card][data-is-front="true"] a').first();
+    await activeFrontLink.click();
+    await expect(page).toHaveURL(/\/(product|p)\//, { timeout: 10_000 });
+  });
+});
+
