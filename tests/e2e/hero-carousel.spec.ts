@@ -35,6 +35,17 @@ test.describe('Home 3D Hero Carousel (swipe, side-tap to front, front-tap opens 
     await expect(frontCard).toBeVisible();
     const initialIndex = await frontCard.getAttribute('data-card-index');
 
+    // Arrows hidden on mobile (<=640px), visible on desktop
+    const prevArrow = hero.locator('button[aria-label="Previous product"]');
+    const nextArrow = hero.locator('button[aria-label="Next product"]');
+    if (isMobile) {
+      await expect(prevArrow).toBeHidden();
+      await expect(nextArrow).toBeHidden();
+    } else {
+      await expect(prevArrow).toBeVisible();
+      await expect(nextArrow).toBeVisible();
+    }
+
     // 1. Touch swipe left on hero -> rotates to next item without navigating away
     await hero.evaluate((el) => {
       const rect = el.getBoundingClientRect();

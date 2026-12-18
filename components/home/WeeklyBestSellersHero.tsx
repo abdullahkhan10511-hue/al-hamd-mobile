@@ -187,15 +187,15 @@ export function WeeklyBestSellersHero({
             type="button"
             onClick={goPrev}
             aria-label="Previous product"
-            className="absolute left-2 sm:left-5 lg:left-8 z-40 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer shadow-lg"
+            className="hidden min-[641px]:flex absolute left-2 sm:left-5 lg:left-8 z-40 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white backdrop-blur-md items-center justify-center transition-colors cursor-pointer shadow-lg"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
         )}
 
         {/* Stage */}
-        <div className="relative w-full h-[346px] sm:h-[440px] flex items-center justify-center [--card-x1:155px] [--card-x2:265px] sm:[--card-x1:225px] sm:[--card-x2:385px] lg:[--card-x1:280px] lg:[--card-x2:485px]">
-          <div className="relative w-[230px] h-[330px] sm:w-[300px] sm:h-[420px]">
+        <div className="relative w-full h-[270px] min-[641px]:h-[440px] flex items-center justify-center [--card-x1:155px] [--card-x2:265px] sm:[--card-x1:225px] sm:[--card-x2:385px] lg:[--card-x1:280px] lg:[--card-x2:485px]">
+          <div className="relative w-[230px] h-[256px] min-[641px]:w-[300px] min-[641px]:h-[420px]">
             {products.map((product, index) => {
               let diff = (index - activeIndex) % count;
               if (diff < 0) diff += count;
@@ -292,8 +292,8 @@ export function WeeklyBestSellersHero({
                         : 'border-white/80 shadow-[0_14px_34px_rgba(0,0,0,0.45)]'
                     }`}
                   >
-                    {/* Square White Image Area */}
-                    <div className="relative w-full aspect-square bg-white overflow-hidden shrink-0 border-b border-neutral-100 flex items-center justify-center">
+                    {/* White Image Area (compact on <=640px, square on desktop) */}
+                    <div className="relative w-full h-[172px] min-[641px]:h-auto min-[641px]:aspect-square bg-white overflow-hidden shrink-0 border-b border-neutral-100 flex items-center justify-center">
                       <Image
                         src={imageSrc}
                         alt={product.name}
@@ -301,7 +301,7 @@ export function WeeklyBestSellersHero({
                         priority={isFront}
                         loading={isFront ? 'eager' : 'lazy'}
                         sizes="(max-width: 640px) 230px, 300px"
-                        className="object-contain object-center p-3 sm:p-4 transition-transform duration-300 group-hover:scale-105"
+                        className="object-contain object-center p-1.5 min-[641px]:p-4 transition-transform duration-300 group-hover:scale-105"
                         onError={() => {
                           setFailedImages((prev) => ({ ...prev, [product.id]: true }));
                         }}
@@ -309,12 +309,12 @@ export function WeeklyBestSellersHero({
                     </div>
 
                     {/* Product Name (max 2 lines + ellipsis) & Price */}
-                    <div className="flex-1 flex flex-col justify-between p-3 sm:p-4 bg-white min-h-0">
+                    <div className="flex-1 flex flex-col justify-start gap-1.5 min-[641px]:gap-0 min-[641px]:justify-between px-3 py-2.5 min-[641px]:p-4 bg-white min-h-0">
                       <h2 className="text-xs sm:text-sm font-bold text-[#111111] line-clamp-2 overflow-hidden text-ellipsis leading-snug">
                         {product.name}
                       </h2>
 
-                      <div className="pt-2 flex items-baseline gap-2 flex-wrap">
+                      <div className="pt-0 min-[641px]:pt-2 flex items-baseline gap-2 flex-wrap">
                         {isPriceOnRequest ? (
                           <span className="text-xs sm:text-sm font-semibold text-neutral-600">
                             Price on Request
@@ -351,7 +351,7 @@ export function WeeklyBestSellersHero({
             type="button"
             onClick={goNext}
             aria-label="Next product"
-            className="absolute right-2 sm:right-5 lg:right-8 z-40 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer shadow-lg"
+            className="hidden min-[641px]:flex absolute right-2 sm:right-5 lg:right-8 z-40 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white backdrop-blur-md items-center justify-center transition-colors cursor-pointer shadow-lg"
           >
             <ChevronRight className="w-5 h-5" />
           </button>
