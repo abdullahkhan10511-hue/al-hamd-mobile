@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { Product } from '@/types';
 import { formatPrice, DEFAULT_PRODUCT_IMAGE } from '@/lib/utils';
 import { useCustomerAuth } from '@/context/CustomerAuthContext';
@@ -164,26 +164,28 @@ export function WeeklyBestSellersHero({
       onBlurCapture={() => setIsPaused(false)}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className="relative w-full overflow-hidden bg-neutral-950 text-white pt-[74px] sm:pt-[84px] pb-6 sm:pb-8 flex flex-col items-center select-none focus:outline-none"
+      className="relative w-full overflow-hidden bg-gradient-to-b from-[#ffffff] to-[#eef0f3] text-[#111111] pt-[78px] sm:pt-[88px] pb-8 sm:pb-10 flex flex-col items-center select-none focus:outline-none"
     >
-      {/* Subtle ambient spotlight behind the carousel */}
+      {/* Subtle radial glow behind the front card */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center_60%,rgba(255,255,255,0.1)_0%,rgba(23,23,23,0.45)_45%,rgba(10,10,10,1)_80%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_55%_55%_at_50%_58%,rgba(255,255,255,0.95)_0%,rgba(255,255,255,0.45)_45%,rgba(238,240,243,0)_80%)]"
       />
 
-      {/* Badge & Heading strictly ABOVE the carousel (never overlapping any card) */}
+      {/* Smooth bottom blend into the next section */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-b from-transparent to-[#fafafa]/80"
+      />
+
+      {/* Heading strictly ABOVE the carousel (no badge, never overlapping any card) */}
       <div className="relative z-20 w-full max-w-5xl mx-auto px-4 sm:px-6 text-center mb-4 sm:mb-6">
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-semibold uppercase tracking-widest text-neutral-200 mb-2">
-          <Sparkles className="w-3 h-3 text-amber-400" />
-          <span>AL-HAMD SHOP</span>
-        </div>
-        <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-white leading-tight">
+        <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-[#111111] leading-tight">
           {displayHeading}
         </h1>
       </div>
 
-      {/* 3D Carousel Stage — sized to fit cleanly inside viewport below header */}
+      {/* 3D Carousel Stage — flat stacking context with per-card perspective so z-index strictly orders front > side > outer */}
       <div className="relative z-10 w-full max-w-[1380px] mx-auto px-4 sm:px-8 flex items-center justify-center">
         {/* Left Arrow */}
         {count > 1 && (
@@ -191,21 +193,15 @@ export function WeeklyBestSellersHero({
             type="button"
             onClick={goPrev}
             aria-label="Previous product"
-            className="absolute left-2 sm:left-5 lg:left-8 z-40 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer shadow-lg"
+            className="absolute left-2 sm:left-5 lg:left-8 z-40 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white hover:bg-neutral-50 border border-neutral-200/80 text-[#111111] shadow-[0_6px_20px_rgba(17,17,17,0.12)] flex items-center justify-center transition-all hover:scale-105 cursor-pointer"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
         )}
 
-        {/* 3D Perspective Stage */}
-        <div
-          className="relative w-full h-[346px] sm:h-[440px] flex items-center justify-center [--card-x1:155px] [--card-x2:265px] sm:[--card-x1:225px] sm:[--card-x2:385px] lg:[--card-x1:280px] lg:[--card-x2:485px]"
-          style={{ perspective: '1200px' }}
-        >
-          <div
-            className="relative w-[230px] h-[330px] sm:w-[300px] sm:h-[420px]"
-            style={{ transformStyle: 'preserve-3d' }}
-          >
+        {/* Stage */}
+        <div className="relative w-full h-[346px] sm:h-[440px] flex items-center justify-center [--card-x1:155px] [--card-x2:265px] sm:[--card-x1:225px] sm:[--card-x2:385px] lg:[--card-x1:280px] lg:[--card-x2:485px]">
+          <div className="relative w-[230px] h-[330px] sm:w-[300px] sm:h-[420px]">
             {products.map((product, index) => {
               let diff = (index - activeIndex) % count;
               if (diff < 0) diff += count;
@@ -217,26 +213,26 @@ export function WeeklyBestSellersHero({
               const isOuterSide = absDiff === 2;
               const isVisibleCard = absDiff <= 2;
 
-              // Exact 5-card coverflow geometry: front + 2 on each side; all others hidden
-              let transform = 'translate3d(0, 0, -240px) scale(0.5)';
+              // Per-card perspective guarantees strict z-index stacking (front 30 > side 20 > outer 10)
+              let transform = 'perspective(1200px) translateX(0px) scale(0.5)';
               let opacity = 0;
               let zIndex = 0;
 
               if (isFront) {
-                transform = 'translate3d(0px, 0px, 0px) rotateY(0deg) scale(1)';
+                transform = 'perspective(1200px) translateX(0px) rotateY(0deg) scale(1)';
                 opacity = 1;
                 zIndex = 30;
               } else if (isInnerSide) {
                 const sign = diff > 0 ? 1 : -1;
                 const rotY = diff > 0 ? -25 : 25;
-                transform = `translate3d(calc(${sign} * var(--card-x1)), 0px, -40px) rotateY(${rotY}deg) scale(0.85)`;
-                opacity = 0.7;
+                transform = `perspective(1200px) translateX(calc(${sign} * var(--card-x1))) rotateY(${rotY}deg) scale(0.85)`;
+                opacity = 0.85;
                 zIndex = 20;
               } else if (isOuterSide) {
                 const sign = diff > 0 ? 1 : -1;
                 const rotY = diff > 0 ? -32 : 32;
-                transform = `translate3d(calc(${sign} * var(--card-x2)), 0px, -100px) rotateY(${rotY}deg) scale(0.7)`;
-                opacity = 0.35;
+                transform = `perspective(1200px) translateX(calc(${sign} * var(--card-x2))) rotateY(${rotY}deg) scale(0.7)`;
+                opacity = 0.5;
                 zIndex = 10;
               }
 
@@ -296,10 +292,10 @@ export function WeeklyBestSellersHero({
                         setActiveIndex(index);
                       }
                     }}
-                    className={`group flex flex-col h-full w-full rounded-2xl sm:rounded-3xl overflow-hidden bg-white text-neutral-950 border transition-shadow ${
+                    className={`group flex flex-col h-full w-full rounded-2xl sm:rounded-3xl overflow-hidden bg-white text-[#111111] border transition-shadow ${
                       isFront
-                        ? 'border-white/90 shadow-[0_24px_60px_rgba(0,0,0,0.65)] ring-1 ring-white/30'
-                        : 'border-white/25 shadow-xl'
+                        ? 'border-neutral-200/90 shadow-[0_22px_50px_rgba(17,17,17,0.14)]'
+                        : 'border-neutral-200/70 shadow-[0_12px_30px_rgba(17,17,17,0.08)]'
                     }`}
                   >
                     {/* Square White Image Area */}
@@ -320,7 +316,7 @@ export function WeeklyBestSellersHero({
 
                     {/* Product Name (max 2 lines + ellipsis) & Price */}
                     <div className="flex-1 flex flex-col justify-between p-3 sm:p-4 bg-white min-h-0">
-                      <h2 className="text-xs sm:text-sm font-bold text-neutral-950 line-clamp-2 overflow-hidden text-ellipsis leading-snug">
+                      <h2 className="text-xs sm:text-sm font-bold text-[#111111] line-clamp-2 overflow-hidden text-ellipsis leading-snug">
                         {product.name}
                       </h2>
 
@@ -331,7 +327,7 @@ export function WeeklyBestSellersHero({
                           </span>
                         ) : (
                           <>
-                            <span className="text-sm sm:text-base font-extrabold text-neutral-950">
+                            <span className="text-sm sm:text-base font-extrabold text-[#111111]">
                               {formatPrice(effectivePrice)}
                             </span>
                             {showRetailStrikethrough && (
@@ -361,7 +357,7 @@ export function WeeklyBestSellersHero({
             type="button"
             onClick={goNext}
             aria-label="Next product"
-            className="absolute right-2 sm:right-5 lg:right-8 z-40 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer shadow-lg"
+            className="absolute right-2 sm:right-5 lg:right-8 z-40 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white hover:bg-neutral-50 border border-neutral-200/80 text-[#111111] shadow-[0_6px_20px_rgba(17,17,17,0.12)] flex items-center justify-center transition-all hover:scale-105 cursor-pointer"
           >
             <ChevronRight className="w-5 h-5" />
           </button>
@@ -381,7 +377,7 @@ export function WeeklyBestSellersHero({
                 aria-label={`Show ${product.name}`}
                 aria-current={active ? 'true' : undefined}
                 className={`h-2 rounded-full transition-all cursor-pointer ${
-                  active ? 'w-6 bg-white' : 'w-2 bg-white/30 hover:bg-white/60'
+                  active ? 'w-6 bg-[#111111]' : 'w-2 bg-neutral-400 hover:bg-neutral-600'
                 }`}
               />
             );
