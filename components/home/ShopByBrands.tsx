@@ -40,15 +40,15 @@ const BrandCard = React.memo(function BrandCard({
   const cardLink = (
     <Link
       href={`/brand/${encodeURIComponent(brand.slug)}`}
+      draggable={false}
       tabIndex={tabIndex}
       aria-hidden={isAriaHidden ? 'true' : undefined}
-      className={`group relative w-full rounded-2xl overflow-hidden bg-white border border-neutral-200/90 hover:border-neutral-900 shadow-xs block text-neutral-900 ${
-        hoverEffect === 'lift'
-          ? 'hover:-translate-y-1 hover:shadow-lg transition-all duration-200'
-          : hoverEffect === 'tilt'
+      className={`group relative w-full rounded-2xl overflow-hidden bg-white border border-neutral-200/90 hover:border-neutral-900 shadow-xs block text-neutral-900 ${hoverEffect === 'lift'
+        ? 'hover:-translate-y-1 hover:shadow-lg transition-all duration-200'
+        : hoverEffect === 'tilt'
           ? 'hover:shadow-lg transition-all duration-200'
           : 'transition-colors'
-      }`}
+        }`}
     >
       {/* Brand Showcase Area */}
       <div className="relative aspect-[16/10] w-full p-3 sm:p-4 flex items-center justify-center bg-gradient-to-b from-neutral-50/70 to-white overflow-hidden border-b border-neutral-100">
@@ -163,12 +163,14 @@ export function ShopByBrands({
     }
     syncBrandsFromApi()
       .then((apiBrands) => {
-        if (Array.isArray(apiBrands)) {
+        if (Array.isArray(apiBrands) && apiBrands.length > 0) {
           const activeOnly = apiBrands.filter((b) => b.status === 'active');
-          setBrands(activeOnly);
+          if (activeOnly.length > 0) {
+            setBrands(activeOnly);
+          }
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [initialBrands, loadBrands]);
 
   useEffect(() => {

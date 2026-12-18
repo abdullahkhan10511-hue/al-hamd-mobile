@@ -1,5 +1,5 @@
 import React from 'react';
-import { HeroSection } from '@/components/home/HeroSection';
+import { WeeklyBestSellersHero } from '@/components/home/WeeklyBestSellersHero';
 import { TrustBenefitsBar } from '@/components/home/TrustBenefitsBar';
 import { ShopByCategories } from '@/components/home/ShopByCategories';
 import { ShopByBrands } from '@/components/home/ShopByBrands';
@@ -9,12 +9,9 @@ import { DealsSection } from '@/components/home/DealsSection';
 import { AllProductsSection } from '@/components/home/AllProductsSection';
 import { FinalTrustBar } from '@/components/home/FinalTrustBar';
 import { isDbConfigured } from '@/lib/db/mysql';
-import { getActiveHomepageVideosFromDb } from '@/lib/db/repositories/homepageVideos';
-import { readPersistentHomepageVideos } from '@/lib/db/homepageVideosStorage';
+import { getHomeCarouselData } from '@/lib/db/homeCarousel';
 import { getCanonicalHomepageSections } from '@/lib/db/homepage';
 import { getMergedHomepageSettings } from '@/lib/db/homepageSettingsStorage';
-import { DEFAULT_HERO_BLUR_DATA_URL } from '@/lib/heroMedia';
-import { HomepageVideo } from '@/types/admin';
 import { HomePageClientSync } from '@/components/home/HomePageClientSync';
 import {
   getServerBestSellers,
@@ -31,21 +28,11 @@ import { readPersistentLocations } from '@/lib/db/locationStorage';
 export const revalidate = 60; // 60-second ISR safety net for admin updates
 
 export default async function HomePage() {
-  const [heroVideosRes, newArrivals, allCategories, allBrands, homepageDeals, animSettingsRes, activeLocation] = await Promise.all([
-    (async () => {
-      let list: HomepageVideo[] = [];
-      if (isDbConfigured()) {
-        try {
-          list = await getActiveHomepageVideosFromDb();
-        } catch (err) {
-          console.error('[HomePage] getActiveHomepageVideosFromDb error:', err);
-          list = readPersistentHomepageVideos();
-        }
-      } else {
-        list = readPersistentHomepageVideos();
-      }
-      return Array.isArray(list) ? list : [];
-    })(),
+  const [carouselData, newArrivals, allCategories, allBrands, homepageDeals, animSettingsRes, activeLocation] = await Promise.all([
+    getHomeCarouselData().catch((err) => {
+      console.error('[HomePage] getHomeCarouselData error:', err);
+      return { heading: 'Weekly Best Sellers', mode: 'automatic' as const, count: 8, products: [] };
+    }),
     getServerNewArrivals(8),
     getServerAllCategories(),
     getServerAllBrands(true),
@@ -81,26 +68,7 @@ export default async function HomePage() {
   const excludedProductIds = [...newArrivalIds, ...bestSellers.map((p) => p.id)];
   const homepageData = await getServerHomepageProducts(8, excludedProductIds);
 
-  const activeHeroVideos = heroVideosRes
-    .filter((v) => {
-      if (!v) return false;
-      const isActive =
-        (v.active === true || (v.active as any) === 1 || (v.active as any) === '1' || (v.active as any) === 'true') &&
-        v.active !== false &&
-        (v.active as any) !== 0 &&
-        (v.active as any) !== '0';
-      return Boolean(isActive && v.url && v.url.trim());
-    })
-    .sort((a, b) => (a.displayOrder ?? 999) - (b.displayOrder ?? 999))
-    .map((v) => ({
-      ...v,
-      blurDataUrl: v.blurDataUrl || DEFAULT_HERO_BLUR_DATA_URL,
-      mobileBlurDataUrl: v.mobileBlurDataUrl || v.blurDataUrl || DEFAULT_HERO_BLUR_DATA_URL,
-    }));
-
   const homepageSettings = getMergedHomepageSettings();
-  const heroSettings = homepageSettings.hero;
-  const showHeroText = Boolean(heroSettings?.showText === true);
 
   const sections = (homepageSettings.sections && homepageSettings.sections.length > 0
     ? homepageSettings.sections
@@ -133,7 +101,13 @@ export default async function HomePage() {
   const renderSection = (sectionId: string) => {
     switch (sectionId) {
       case 'hero':
-        return <HeroSection key="hero" initialVideos={activeHeroVideos} showText={showHeroText} />;
+        return (
+          <WeeklyBestSellersHero
+            key="hero"
+            heading={carouselData.heading}
+            initialProducts={carouselData.products}
+          />
+        );
       case 'trust':
         return <TrustBenefitsBar key="trust" initialBenefits={homepageSettings.trustBenefits} />;
       case 'categories':

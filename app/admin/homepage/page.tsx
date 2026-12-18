@@ -247,10 +247,10 @@ export default function HomepageControlPage() {
 
         <div className="flex items-center gap-3">
           <Link
-            href="/admin/homepage-videos"
+            href="/admin/home-carousel"
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full border border-neutral-300 hover:bg-neutral-100 text-neutral-900 font-bold text-xs tracking-wider uppercase transition-colors"
           >
-            <span>Home Page Videos</span>
+            <span>Home Carousel</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </Link>
           <button
@@ -318,14 +318,14 @@ export default function HomepageControlPage() {
                   <div>
                     <div className="flex items-center gap-2">
                       <h4 className="text-xs sm:text-sm font-bold text-neutral-900">
-                        {sec.id === 'hero' ? 'Full-Screen Video Hero' : sec.name}
+                        {sec.id === 'hero' ? 'Weekly Best Sellers 3D Carousel' : sec.name}
                       </h4>
                       {sec.id === 'hero' && (
                         <Link
-                          href="/admin/homepage-videos"
+                          href="/admin/home-carousel"
                           className="inline-flex items-center gap-1 text-[11px] font-bold text-neutral-900 bg-neutral-100 hover:bg-neutral-200 px-2.5 py-0.5 rounded-full transition-colors"
                         >
-                          <span>Manage Videos →</span>
+                          <span>Manage Carousel →</span>
                         </Link>
                       )}
                       {sec.id === 'all-products' && (

@@ -7,7 +7,6 @@ import { seedProducts, seedBrands, seedStoreSettings, seedAdmins } from './seed'
 import { seedPages } from './pages';
 import { defaultBillSettings } from './billSettings';
 import { DEFAULT_LOGIN_PAGE_MEDIA, DEFAULT_LOGIN_PAGE_SETTINGS } from './loginPage';
-import { seedHomepageVideos } from './homepageVideos';
 import { RowDataPacket } from 'mysql2/promise';
 import { serializeSpecifications } from './repositories/products';
 import { getDataFilePath } from '@/lib/storage/dataDir';
@@ -516,55 +515,6 @@ export async function runProductionMigration(): Promise<MigrationReport> {
     console.warn('[Migration] Bill Settings error:', err.message);
   }
   stats.push({ entity: 'Bill Settings', imported: billImp, skipped: billSkip, errors: billErr });
-
-  // ---------------------------------------------------------------------------
-  // 6. HOMEPAGE VIDEOS
-  // ---------------------------------------------------------------------------
-  let vidImp = 0, vidSkip = 0, vidErr = 0;
-  let videosToLoad = seedHomepageVideos;
-  const vidPath = getDataFilePath('homepage-videos.json');
-  if (fs.existsSync(vidPath)) {
-    try {
-      const raw = fs.readFileSync(vidPath, 'utf8');
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) videosToLoad = parsed;
-    } catch {}
-  }
-
-  for (const v of videosToLoad) {
-    try {
-      const existing = await query<RowDataPacket[]>(
-        'SELECT id FROM homepage_videos WHERE id = ? OR url = ? LIMIT 1',
-        [v.id, v.url]
-      );
-      if (existing.length > 0) {
-        vidSkip++;
-        continue;
-      }
-
-      await execute(
-        `INSERT INTO homepage_videos (
-          id, title, url, thumbnail_url, active, display_order, duration, size, mime_type
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          v.id,
-          v.title,
-          v.url,
-          v.thumbnailUrl || null,
-          v.active !== false ? 1 : 0,
-          v.displayOrder || 1,
-          v.duration || null,
-          v.size || null,
-          v.mimeType || 'video/mp4',
-        ]
-      );
-      vidImp++;
-    } catch (err: any) {
-      vidErr++;
-      console.warn(`[Migration] Video ${v.title} error:`, err.message);
-    }
-  }
-  stats.push({ entity: 'Homepage Videos', imported: vidImp, skipped: vidSkip, errors: vidErr });
 
   // ---------------------------------------------------------------------------
   // 7. LOGIN PAGE MEDIA & SETTINGS

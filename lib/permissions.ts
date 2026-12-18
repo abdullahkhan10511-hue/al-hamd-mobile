@@ -375,8 +375,8 @@ export function canAccessAdminRoute(
   }
 
   // Website Content
-  if (pathname.startsWith('/admin/homepage-videos')) {
-    return has('content.homepage') || has('content.media');
+  if (pathname.startsWith('/admin/home-carousel')) {
+    return has('content.homepage') || has('settings.appearance');
   }
   if (pathname.startsWith('/admin/homepage')) {
     return has('content.homepage');

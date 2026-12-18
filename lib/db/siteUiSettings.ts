@@ -299,3 +299,40 @@ export function buildWhatsAppLink(
   const query = resolvedMsg ? `?text=${encodeURIComponent(resolvedMsg)}` : '';
   return `https://wa.me/${phone}${query}`;
 }
+
+// =============================================================================
+// HOME CAROUSEL SETTINGS (WEEKLY BEST SELLERS 3D RING)
+// =============================================================================
+
+export const HOME_CAROUSEL_MIN_COUNT = 6;
+export const HOME_CAROUSEL_MAX_COUNT = 12;
+export const DEFAULT_HOME_CAROUSEL_HEADING = 'Weekly Best Sellers';
+
+export const HomeCarouselSettingsSchema = z.object({
+  mode: z.enum(['automatic', 'manual']).default('automatic'),
+  count: z.coerce
+    .number()
+    .int()
+    .min(HOME_CAROUSEL_MIN_COUNT)
+    .max(HOME_CAROUSEL_MAX_COUNT)
+    .default(8),
+  heading: z
+    .string()
+    .max(80)
+    .transform((v) => v.trim())
+    .default(DEFAULT_HOME_CAROUSEL_HEADING),
+  productIds: z
+    .array(z.string().trim().min(1).max(120))
+    .max(HOME_CAROUSEL_MAX_COUNT)
+    .transform((arr) => Array.from(new Set(arr)))
+    .default([]),
+});
+
+export type HomeCarouselSettings = z.infer<typeof HomeCarouselSettingsSchema>;
+
+export const DEFAULT_HOME_CAROUSEL_SETTINGS: HomeCarouselSettings = {
+  mode: 'automatic',
+  count: 8,
+  heading: DEFAULT_HOME_CAROUSEL_HEADING,
+  productIds: [],
+};
