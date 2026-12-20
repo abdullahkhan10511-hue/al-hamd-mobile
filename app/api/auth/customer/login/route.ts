@@ -228,15 +228,14 @@ export async function POST(request: NextRequest) {
 
       if (isStaffValid) {
         await resetRateLimit(`customer_login_id_${normalizedIdentifier}`);
-        const isOwner = Boolean(
-          staffUser.isOwner ||
-          (envAdminEmail && normalizedIdentifier === envAdminEmail)
-        );
+        const isOwner = Boolean(staffUser.isOwner);
 
         const role = staffUser.role || (isOwner ? 'SUPER_ADMIN' : 'ADMIN');
-        const permissions = Array.isArray(staffUser.permissions)
+        const permissions = isOwner
+          ? ['*']
+          : Array.isArray(staffUser.permissions)
           ? staffUser.permissions
-          : (isOwner ? ['*'] : (ROLE_DEFAULT_PERMISSIONS[staffUser.role || ''] || []));
+          : (ROLE_DEFAULT_PERMISSIONS[staffUser.role || ''] || []);
 
         const sessionPayload = {
           id: staffUser.id,

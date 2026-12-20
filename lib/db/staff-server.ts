@@ -17,6 +17,19 @@ import {
   updateStaffLastLogin,
 } from './repositories/staff';
 import { getDataDir } from '@/lib/storage/dataDir';
+import { resolveOriginalOwnerId } from '@/lib/permissions';
+
+function normalizeStaffListOwnership(users: StaffUser[]): StaffUser[] {
+  const originalOwnerId = resolveOriginalOwnerId(users);
+  return users.map((u) => {
+    const isOwner = originalOwnerId ? u.id === originalOwnerId : Boolean(u.isOwner);
+    return {
+      ...u,
+      isOwner,
+      permissions: isOwner ? ['*'] : (Array.isArray(u.permissions) ? u.permissions : []),
+    };
+  });
+}
 
 const DATA_DIR = getDataDir();
 const STAFF_FILE = path.join(DATA_DIR, 'staff-users.json');
@@ -40,13 +53,13 @@ function loadLocalFileStaff(): StaffUser[] {
       const content = fs.readFileSync(STAFF_FILE, 'utf8');
       const parsed = JSON.parse(content);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
+        return normalizeStaffListOwnership(parsed);
       }
     }
   } catch (err) {
     console.error('Error reading staff-users.json:', err);
   }
-  return [...INITIAL_STAFF_USERS];
+  return normalizeStaffListOwnership([...INITIAL_STAFF_USERS]);
 }
 
 /**

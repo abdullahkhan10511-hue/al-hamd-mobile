@@ -1,6 +1,6 @@
 import { assertSameOrigin, createCsrfForbiddenResponse } from '@/lib/security/csrf';
 import { NextRequest, NextResponse } from 'next/server';
-import { getAdminSessionAsync } from '@/lib/db/adminAuth';
+import { requireAdmin } from '@/lib/db/requireAdmin';
 import { revokeResetToken } from '@/lib/db/repositories/passwordReset';
 
 export async function POST(
@@ -11,10 +11,8 @@ export async function POST(
     if (!assertSameOrigin(request).ok) {
       return createCsrfForbiddenResponse();
     }
-    const session = await getAdminSessionAsync(request);
-    if (!session) {
-      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAdmin(request, ['staff.reset_passwords', 'staff.manage']);
+    if (!auth.ok) return auth.response;
 
     const { id } = await params;
     if (!id) {

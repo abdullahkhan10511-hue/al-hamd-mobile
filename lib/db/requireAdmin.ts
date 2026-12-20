@@ -62,18 +62,13 @@ export async function requireAdmin(
     };
   }
 
-  const envAdminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
-  const isOwner = Boolean(
-    session.isOwner ||
-    session.role === 'SUPER_ADMIN' ||
-    session.role === 'OWNER' ||
-    (envAdminEmail && session.email.toLowerCase() === envAdminEmail)
-  );
+  // ONLY the verified original owner bypasses permission checks.
+  const isOwner = Boolean(session.isOwner);
 
   if (options?.requireOwner && !isOwner) {
     return {
       ok: false,
-      response: forbiddenResponse('Forbidden: Super administrator or owner access required.'),
+      response: forbiddenResponse('Forbidden: Original store owner access required.'),
     };
   }
 

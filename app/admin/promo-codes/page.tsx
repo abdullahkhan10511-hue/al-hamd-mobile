@@ -91,13 +91,19 @@ export default function PromoCodesAdminPage() {
   // Toast
   const [toast, setToast] = useState<{ text: string; type: 'success' | 'error' | 'warning' } | null>(null);
 
-  // RBAC permissions
+  // RBAC permissions (strictly enforced by checkboxes for every non-owner role)
   const canManage = useMemo(() => {
     if (!admin) return false;
-    const role = (admin.role || '').toUpperCase();
-    if (isSuperAdmin || isManager || role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'PROMOTION MANAGER') return true;
-    return Boolean(admin.permissions?.includes('promotions.add') || admin.permissions?.includes('promotions.edit'));
-  }, [admin, isSuperAdmin, isManager]);
+    if (admin.isOwner) return true;
+    const perms = admin.permissions || [];
+    return Boolean(
+      perms.includes('*') ||
+      perms.includes('promotions.add') ||
+      perms.includes('promotions.create') ||
+      perms.includes('promotions.edit') ||
+      perms.includes('promotions.manage')
+    );
+  }, [admin]);
 
   const showToast = (text: string, type: 'success' | 'error' | 'warning' = 'success') => {
     setToast({ text, type });

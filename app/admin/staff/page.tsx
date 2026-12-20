@@ -230,6 +230,10 @@ export default function StaffManagementPage() {
   };
 
   const handleDeactivate = async (staff: StaffUser) => {
+    if (staff.isOwner) {
+      showNotification('error', 'The original owner account cannot be deactivated.');
+      return;
+    }
     if (isCurrentLoggedInAdmin(staff)) {
       showNotification('error', 'You cannot delete or deactivate the currently logged-in administrator.');
       return;
@@ -258,14 +262,12 @@ export default function StaffManagementPage() {
   };
 
   const handleDeleteClick = (staff: StaffUser) => {
-    if (isCurrentLoggedInAdmin(staff)) {
-      showNotification('error', 'You cannot delete or deactivate the currently logged-in administrator.');
+    if (staff.isOwner) {
+      showNotification('error', 'The original owner account cannot be deleted from the panel.');
       return;
     }
-    const isTargetOwner = Boolean(staff.isOwner || staff.role === 'OWNER');
-    const isCurrentSuperAdmin = Boolean(currentAdmin?.isOwner || currentAdmin?.role === 'SUPER_ADMIN');
-    if (isTargetOwner && !isCurrentSuperAdmin) {
-      showNotification('error', 'Only a Super Admin has permission to delete the Owner account.');
+    if (isCurrentLoggedInAdmin(staff)) {
+      showNotification('error', 'You cannot delete or deactivate the currently logged-in administrator.');
       return;
     }
     if (isLastActiveAdmin(staff)) {
@@ -524,11 +526,10 @@ export default function StaffManagementPage() {
                     </tr>
                   ) : (
                     filteredStaff.map((staff) => {
-                      const isOwner = Boolean(staff.isOwner || staff.role === 'OWNER');
+                      const isOwner = Boolean(staff.isOwner);
                       const isSelf = isCurrentLoggedInAdmin(staff);
                       const isLastAdmin = isLastActiveAdmin(staff);
-                      const isCurrentSuperAdmin = Boolean(currentAdmin?.isOwner || currentAdmin?.role === 'SUPER_ADMIN');
-                      const deleteBlocked = isSelf || isLastAdmin || (isOwner && !isCurrentSuperAdmin);
+                      const deleteBlocked = isOwner || isSelf || isLastAdmin;
 
                       return (
                         <tr key={staff.id} className="hover:bg-neutral-50/60 transition-colors">
@@ -692,14 +693,12 @@ export default function StaffManagementPage() {
                                     : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 cursor-pointer'
                                 }`}
                                 title={
-                                  isSelf
+                                  isOwner
+                                    ? 'The original owner account cannot be deleted from the panel.'
+                                    : isSelf
                                     ? 'You cannot delete or deactivate the currently logged-in administrator.'
                                     : isLastAdmin
                                     ? 'Cannot delete the last remaining active administrator account.'
-                                    : isOwner && !isCurrentSuperAdmin
-                                    ? 'Only a Super Admin has permission to delete the Owner account.'
-                                    : isOwner
-                                    ? 'Delete Owner Account permanently'
                                     : 'Delete this staff member permanently'
                                 }
                               >
@@ -1271,14 +1270,21 @@ function AddStaffModal({
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Handle role change -> auto-prefill role's default permissions
+  const callerAllowedPermissions = currentAdmin?.isOwner ? undefined : (currentAdmin?.permissions || []);
+  const filterByCaller = (perms: string[]) => {
+    if (!callerAllowedPermissions || callerAllowedPermissions.includes('*')) return perms;
+    const allowed = new Set(callerAllowedPermissions);
+    return perms.filter((p) => allowed.has(p));
+  };
+
+  // Handle role change -> auto-prefill role's default permissions (capped by caller's own permissions)
   const handleRoleChange = (newRole: string) => {
     setSelectedRole(newRole);
     const targetRole = roles.find((r) => r.name === newRole);
     if (targetRole) {
-      setPermissions(targetRole.permissions);
+      setPermissions(filterByCaller(targetRole.permissions));
     } else if (ROLE_DEFAULT_PERMISSIONS[newRole]) {
-      setPermissions(ROLE_DEFAULT_PERMISSIONS[newRole]);
+      setPermissions(filterByCaller(ROLE_DEFAULT_PERMISSIONS[newRole]));
     }
   };
 
@@ -1529,6 +1535,7 @@ function AddStaffModal({
             <PermissionManager
               selectedPermissions={permissions}
               onChange={setPermissions}
+              allowedPermissions={callerAllowedPermissions}
             />
           </div>
 
@@ -1575,6 +1582,12 @@ function EditStaffModal({
       (staff.id === currentAdmin.id ||
         staff.email.toLowerCase() === currentAdmin.email.toLowerCase())
   );
+  const callerAllowedPermissions = currentAdmin?.isOwner ? undefined : (currentAdmin?.permissions || []);
+  const filterByCaller = (perms: string[]) => {
+    if (!callerAllowedPermissions || callerAllowedPermissions.includes('*')) return perms;
+    const allowed = new Set(callerAllowedPermissions);
+    return perms.filter((p) => allowed.has(p));
+  };
   const [name, setName] = useState(staff.name);
   const [email, setEmail] = useState(staff.email);
   const [phone, setPhone] = useState(staff.phone || '');
@@ -1615,9 +1628,9 @@ function EditStaffModal({
         email: trimmedEmail,
         phone: phone.trim(),
         avatar: avatar.trim(),
-        status: isSelf ? 'active' : status,
-        role: isSelf ? staff.role : role,
-        permissions: isSelf ? staff.permissions : permissions,
+        status: isSelf || staff.isOwner ? 'active' : status,
+        role: isSelf || staff.isOwner ? staff.role : role,
+        permissions: isSelf || staff.isOwner ? undefined : permissions,
       },
       currentAdmin?.email
     );
@@ -1694,11 +1707,32 @@ function EditStaffModal({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block font-semibold text-neutral-700 mb-1">Assigned Role</label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block font-semibold text-neutral-700">Assigned Role</label>
+                {!isSelf && !staff.isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetRole = roles.find((r) => r.name === role);
+                      const defaults = targetRole?.permissions || ROLE_DEFAULT_PERMISSIONS[role] || [];
+                      setPermissions(filterByCaller(defaults));
+                    }}
+                    className="text-[10px] font-semibold text-neutral-600 hover:text-neutral-900 underline cursor-pointer"
+                  >
+                    Apply role defaults
+                  </button>
+                )}
+              </div>
               <select
                 value={role}
-                disabled={isSelf}
-                title={isSelf ? 'You cannot modify the role of the currently logged-in administrator.' : undefined}
+                disabled={isSelf || staff.isOwner}
+                title={
+                  staff.isOwner
+                    ? 'The original owner account cannot be demoted.'
+                    : isSelf
+                    ? 'You cannot modify the role of the currently logged-in administrator.'
+                    : undefined
+                }
                 onChange={(e) => setRole(e.target.value)}
                 className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-neutral-900 font-semibold cursor-pointer disabled:opacity-60"
               >
@@ -1714,8 +1748,14 @@ function EditStaffModal({
               <label className="block font-semibold text-neutral-700 mb-1">Account Status</label>
               <select
                 value={status}
-                disabled={isSelf}
-                title={isSelf ? 'You cannot delete or deactivate the currently logged-in administrator.' : undefined}
+                disabled={isSelf || staff.isOwner}
+                title={
+                  staff.isOwner
+                    ? 'The original owner account cannot be deactivated.'
+                    : isSelf
+                    ? 'You cannot delete or deactivate the currently logged-in administrator.'
+                    : undefined
+                }
                 onChange={(e) => setStatus(e.target.value as 'active' | 'inactive')}
                 className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-neutral-900 font-semibold cursor-pointer disabled:opacity-60"
               >
@@ -1725,6 +1765,12 @@ function EditStaffModal({
             </div>
           </div>
 
+          {staff.isOwner && (
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-[11px] font-medium">
+              Original Owner Account — full access is protected and cannot be limited, demoted, deactivated, or deleted from the panel.
+            </div>
+          )}
+
           {/* Section 3: Permission Matrix */}
           <div className="space-y-4 pt-2 border-t border-neutral-100">
             <div>
@@ -1732,13 +1778,14 @@ function EditStaffModal({
                 Granular Permissions ({permissions.length} granted)
               </h4>
               <p className="text-[11px] text-neutral-500">
-                Assign or deny individual permissions for this staff member.
+                Assign or deny individual permissions for this staff member. Changes apply on their next page load without logout.
               </p>
             </div>
 
             <PermissionManager
               selectedPermissions={permissions}
               onChange={setPermissions}
+              allowedPermissions={callerAllowedPermissions}
               disabled={isSelf || staff.isOwner}
             />
           </div>
@@ -1838,6 +1885,7 @@ function PermissionsMatrixModal({
           <PermissionManager
             selectedPermissions={permissions}
             onChange={setPermissions}
+            allowedPermissions={currentAdmin?.isOwner ? undefined : (currentAdmin?.permissions || [])}
             disabled={staff.isOwner}
           />
         </div>

@@ -27,7 +27,7 @@ import { Brand } from '@/types/admin';
 import { useAdminAuth } from '@/context/AdminAuthContext';
 
 export default function AdminProductsPage() {
-  const { admin, isManager } = useAdminAuth();
+  const { admin, isManager, hasPermission } = useAdminAuth();
 
   // Never initialize from localStorage/seed data — wait for authoritative SQL response
   const [products, setProducts] = useState<Product[]>([]);
@@ -733,11 +733,11 @@ export default function AdminProductsPage() {
                         <Copy className="w-4 h-4" />
                       </button>
 
-                      {(admin?.role === 'SUPER_ADMIN' || admin?.isOwner) && (
+                      {hasPermission('products.delete') && (
                         <button
                           onClick={() => setDeleteConfirmId(p.id)}
                           className="p-1.5 rounded-lg hover:bg-rose-50 text-neutral-400 hover:text-rose-600 cursor-pointer"
-                          title="Delete Product (SUPER_ADMIN Only)"
+                          title="Delete Product"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>

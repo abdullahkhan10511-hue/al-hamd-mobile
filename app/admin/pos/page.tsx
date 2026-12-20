@@ -124,18 +124,18 @@ export default function ShopCounterPosPage() {
   // History Search
   const [historySearch, setHistorySearch] = useState('');
 
-  // Permissions
+  // Permissions (strictly enforced by checkboxes for every non-owner role)
   const canApplyDiscount = useMemo(() => {
     if (!admin) return false;
-    if (isSuperAdmin || isManager || admin.role === 'ADMIN' || admin.role === 'SUPER_ADMIN') return true;
-    return Boolean(admin.permissions?.includes('pos.apply_discount'));
-  }, [admin, isSuperAdmin, isManager]);
+    if (admin.isOwner) return true;
+    return Boolean(admin.permissions?.includes('*') || admin.permissions?.includes('pos.apply_discount'));
+  }, [admin]);
 
   const canVoidSale = useMemo(() => {
     if (!admin) return false;
-    if (isSuperAdmin || isManager || admin.role === 'ADMIN' || admin.role === 'SUPER_ADMIN') return true;
-    return Boolean(admin.permissions?.includes('pos.void_sale'));
-  }, [admin, isSuperAdmin, isManager]);
+    if (admin.isOwner) return true;
+    return Boolean(admin.permissions?.includes('*') || admin.permissions?.includes('pos.void_sale'));
+  }, [admin]);
 
   const showToast = useCallback((text: string, type: 'success' | 'error' | 'warning' = 'success') => {
     setToastMessage({ text, type });

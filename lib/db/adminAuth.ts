@@ -93,16 +93,13 @@ export async function getAdminSessionAsync(request: NextRequest): Promise<AdminS
       const role = (dbUser.role || '').toUpperCase();
       if (role === 'CUSTOMER') return null;
 
-      const envAdminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
-      const isOwner = Boolean(
-        dbUser.isOwner ||
-        role === 'SUPER_ADMIN' ||
-        role === 'OWNER' ||
-        (envAdminEmail && email === envAdminEmail)
-      );
-      const permissions = Array.isArray(dbUser.permissions) && dbUser.permissions.length > 0
+      // ONLY the single original owner resolved by staff repository has isOwner=true.
+      const isOwner = Boolean(dbUser.isOwner);
+      const permissions = isOwner
+        ? ['*']
+        : Array.isArray(dbUser.permissions)
         ? dbUser.permissions
-        : (isOwner ? ['*'] : (ROLE_DEFAULT_PERMISSIONS[dbUser.role || ''] || ROLE_DEFAULT_PERMISSIONS[role] || []));
+        : (ROLE_DEFAULT_PERMISSIONS[dbUser.role || ''] || ROLE_DEFAULT_PERMISSIONS[role] || []);
 
       // Populate authoritative session strictly from database record
       return {
@@ -172,15 +169,13 @@ export async function getAdminSessionAsync(request: NextRequest): Promise<AdminS
     const role = (serverUser.role || '').toUpperCase();
     if (role === 'CUSTOMER') return null;
 
-    const isOwner = Boolean(
-      serverUser.isOwner ||
-      role === 'SUPER_ADMIN' ||
-      role === 'OWNER' ||
-      (envAdminEmail && email === envAdminEmail)
-    );
-    const permissions = Array.isArray(serverUser.permissions) && serverUser.permissions.length > 0
+    // ONLY the single original owner resolved by staff-server has isOwner=true.
+    const isOwner = Boolean(serverUser.isOwner);
+    const permissions = isOwner
+      ? ['*']
+      : Array.isArray(serverUser.permissions)
       ? serverUser.permissions
-      : (isOwner ? ['*'] : (ROLE_DEFAULT_PERMISSIONS[serverUser.role || ''] || ROLE_DEFAULT_PERMISSIONS[role] || []));
+      : (ROLE_DEFAULT_PERMISSIONS[serverUser.role || ''] || ROLE_DEFAULT_PERMISSIONS[role] || []);
 
     return {
       id: serverUser.id,

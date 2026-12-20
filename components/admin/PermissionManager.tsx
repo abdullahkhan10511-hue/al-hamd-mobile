@@ -26,6 +26,8 @@ import {
 interface PermissionManagerProps {
   selectedPermissions: string[];
   onChange: (permissions: string[]) => void;
+  /** Optional list of permission keys the current operator is allowed to grant. Undefined or ['*'] means unrestricted (original owner). */
+  allowedPermissions?: string[];
   disabled?: boolean;
   className?: string;
 }
@@ -33,19 +35,35 @@ interface PermissionManagerProps {
 export function PermissionManager({
   selectedPermissions,
   onChange,
+  allowedPermissions,
   disabled = false,
   className = '',
 }: PermissionManagerProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [collapsedModules, setCollapsedModules] = useState<Record<string, boolean>>({});
 
-  // Active preset detection
-  const activePreset = useMemo(
-    () => detectMatchedPreset(selectedPermissions),
+  // Normalize '*' wildcard into the explicit list of all known permission keys
+  // so unchecking a single feature keeps all other features checked.
+  const effectiveSelected = useMemo(
+    () => (selectedPermissions.includes('*') ? [...ALL_PERMISSION_KEYS] : selectedPermissions),
     [selectedPermissions]
   );
 
-  const selectedSet = useMemo(() => new Set(selectedPermissions), [selectedPermissions]);
+  // Allowed set: null means unrestricted (original owner)
+  const allowedSet = useMemo(() => {
+    if (!allowedPermissions || allowedPermissions.includes('*')) return null;
+    return new Set(allowedPermissions);
+  }, [allowedPermissions]);
+
+  const canGrant = (key: string) => allowedSet === null || allowedSet.has(key);
+
+  // Active preset detection
+  const activePreset = useMemo(
+    () => detectMatchedPreset(effectiveSelected),
+    [effectiveSelected]
+  );
+
+  const selectedSet = useMemo(() => new Set(effectiveSelected), [effectiveSelected]);
 
   // Filtered permissions based on search query
   const filteredPermissions = useMemo(() => {
@@ -74,17 +92,20 @@ export function PermissionManager({
 
   // Handlers
   const handleTogglePermission = (key: string) => {
-    if (disabled) return;
+    if (disabled || !canGrant(key)) return;
     if (selectedSet.has(key)) {
-      onChange(selectedPermissions.filter((k) => k !== key && k !== '*'));
+      onChange(effectiveSelected.filter((k) => k !== key && k !== '*'));
     } else {
-      onChange([...selectedPermissions.filter((k) => k !== '*'), key]);
+      onChange([...effectiveSelected.filter((k) => k !== '*'), key]);
     }
   };
 
   const handleSelectAll = () => {
     if (disabled) return;
-    onChange([...ALL_PERMISSION_KEYS]);
+    const grantable = allowedSet === null
+      ? [...ALL_PERMISSION_KEYS]
+      : ALL_PERMISSION_KEYS.filter((k) => allowedSet.has(k));
+    onChange(grantable);
   };
 
   const handleDeselectAll = () => {
@@ -94,15 +115,15 @@ export function PermissionManager({
 
   const handleSelectModule = (mod: PermissionModule) => {
     if (disabled) return;
-    const modKeys = ALL_PERMISSIONS.filter((p) => p.module === mod).map((p) => p.key);
-    const combined = Array.from(new Set([...selectedPermissions.filter((k) => k !== '*'), ...modKeys]));
+    const modKeys = ALL_PERMISSIONS.filter((p) => p.module === mod && canGrant(p.key)).map((p) => p.key);
+    const combined = Array.from(new Set([...effectiveSelected.filter((k) => k !== '*'), ...modKeys]));
     onChange(combined);
   };
 
   const handleDeselectModule = (mod: PermissionModule) => {
     if (disabled) return;
-    const modKeySet = new Set(ALL_PERMISSIONS.filter((p) => p.module === mod).map((p) => p.key));
-    onChange(selectedPermissions.filter((k) => !modKeySet.has(k) && k !== '*'));
+    const modKeySet = new Set(ALL_PERMISSIONS.filter((p) => p.module === mod && canGrant(p.key)).map((p) => p.key));
+    onChange(effectiveSelected.filter((k) => !modKeySet.has(k) && k !== '*'));
   };
 
   const handleApplyPreset = (presetId: string) => {
@@ -110,7 +131,10 @@ export function PermissionManager({
     const preset = PERMISSION_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
     if (preset.id === 'preset-custom') return;
-    onChange([...preset.permissions]);
+    const grantable = allowedSet === null
+      ? [...preset.permissions]
+      : preset.permissions.filter((k) => allowedSet.has(k));
+    onChange(grantable);
   };
 
   const toggleModuleCollapse = (mod: string) => {
@@ -230,7 +254,7 @@ export function PermissionManager({
           Showing <strong>{filteredPermissions.length}</strong> of {ALL_PERMISSIONS.length} permissions
         </span>
         <span className="font-semibold text-neutral-800">
-          <strong className="text-emerald-700">{selectedPermissions.length}</strong> permissions granted
+          <strong className="text-emerald-700">{effectiveSelected.length}</strong> permissions granted
         </span>
       </div>
 
@@ -306,23 +330,26 @@ export function PermissionManager({
                 {!isCollapsed && (
                   <div className="p-3 grid grid-cols-1 md:grid-cols-2 gap-2 bg-white">
                     {items.map((perm) => {
-                      const isChecked = selectedSet.has(perm.key) || selectedSet.has('*');
+                      const isChecked = selectedSet.has(perm.key);
+                      const isLockedByCaller = !canGrant(perm.key);
+                      const itemDisabled = disabled || isLockedByCaller;
 
                       return (
                         <label
                           key={perm.id}
-                          className={`flex items-start gap-2.5 p-2.5 rounded-xl border transition-all cursor-pointer select-none text-left ${
+                          title={isLockedByCaller ? 'You do not have this permission yourself, so you cannot grant it.' : undefined}
+                          className={`flex items-start gap-2.5 p-2.5 rounded-xl border transition-all select-none text-left ${
                             isChecked
                               ? 'bg-emerald-50/50 border-emerald-200/80 hover:bg-emerald-50'
                               : 'bg-white border-neutral-100 hover:border-neutral-200 hover:bg-neutral-50/50'
-                          } ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
+                          } ${itemDisabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
                         >
                           <input
                             type="checkbox"
                             checked={isChecked}
-                            disabled={disabled}
+                            disabled={itemDisabled}
                             onChange={() => handleTogglePermission(perm.key)}
-                            className="mt-0.5 h-4 w-4 rounded-md border-neutral-300 text-neutral-900 focus:ring-0 focus:ring-offset-0 cursor-pointer accent-neutral-900 shrink-0"
+                            className="mt-0.5 h-4 w-4 rounded-md border-neutral-300 text-neutral-900 focus:ring-0 focus:ring-offset-0 cursor-pointer accent-neutral-900 shrink-0 disabled:cursor-not-allowed"
                           />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-1">

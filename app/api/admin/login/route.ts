@@ -221,12 +221,7 @@ export async function POST(request: NextRequest) {
     await resetRateLimit(`admin_login_email_${normalizedEmail}`);
 
     const role = staffUser.role || 'SUPER_ADMIN';
-    const isOwner = Boolean(
-      staffUser.isOwner ||
-      role === 'SUPER_ADMIN' ||
-      role === 'OWNER' ||
-      (envAdminEmail && normalizedEmail === envAdminEmail)
-    );
+    const isOwner = Boolean(staffUser.isOwner);
 
     // 4. Two-Factor Authentication Check (TOTP Step)
     const is2faAvailable = await isStaff2faColumnAvailable();
@@ -260,13 +255,11 @@ export async function POST(request: NextRequest) {
     }
 
     // 5. Standard Full Session (when 2FA not enabled or not yet enrolled)
-    const fallbackPerms = isOwner || role === 'SUPER_ADMIN' || role === 'OWNER'
+    const userPermissions = isOwner
       ? ['*']
-      : (ROLE_DEFAULT_PERMISSIONS[role] || ROLE_DEFAULT_PERMISSIONS[role.toUpperCase()] || []);
-
-    const userPermissions = Array.isArray(staffUser.permissions) && staffUser.permissions.length > 0
+      : Array.isArray(staffUser.permissions)
       ? staffUser.permissions
-      : fallbackPerms;
+      : (ROLE_DEFAULT_PERMISSIONS[role] || ROLE_DEFAULT_PERMISSIONS[role.toUpperCase()] || []);
 
     const safeUser = {
       id: staffUser.id,

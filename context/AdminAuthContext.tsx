@@ -12,6 +12,7 @@ import { resetNavigationSyncTimestamp } from '@/lib/db/navigation';
 interface AdminAuthContextType {
   admin: StaffUser | null;
   isAuthenticated: boolean;
+  isOwner: boolean;
   isSuperAdmin: boolean;
   isManager: boolean;
   hasPermission: (permissionKey: string) => boolean;
@@ -153,6 +154,18 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('alhamd:data-updated', handleUpdate);
     return () => window.removeEventListener('alhamd:data-updated', handleUpdate);
   }, [refreshAdmin]);
+
+  // Refresh permissions from server on admin route navigation so changes apply without logout
+  const hasMountedRef = React.useRef(false);
+  useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
+    if (pathname?.startsWith('/admin') && pathname !== '/admin/login' && !isLoading) {
+      refreshAdmin();
+    }
+  }, [pathname, isLoading, refreshAdmin]);
 
   // Protected route guard
   useEffect(() => {
@@ -348,9 +361,9 @@ const logout = useCallback(async () => {
       value={{
         admin,
         isAuthenticated: !!admin,
+        isOwner: Boolean(admin?.isOwner),
         isSuperAdmin:
           admin?.role === 'SUPER_ADMIN' ||
-          admin?.role === 'ADMIN' ||
           admin?.role === 'OWNER' ||
           Boolean(admin?.isOwner),
         isManager: admin?.role === 'Manager' || admin?.role === 'MANAGER',

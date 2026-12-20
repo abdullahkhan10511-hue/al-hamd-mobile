@@ -19,6 +19,10 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const auth = await requireAdmin(request, ['products.view', 'products.edit', 'products.manage']);
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
+
     const { id } = await params;
     let product: any = null;
 
@@ -35,8 +39,7 @@ export async function GET(
       return NextResponse.json({ success: false, error: 'Product not found.' }, { status: 404 });
     }
 
-    const session = await getAdminSessionAsync(request);
-    const safeProduct = session ? sanitizeProductForSession(product, session) : product;
+    const safeProduct = sanitizeProductForSession(product, session);
 
     return NextResponse.json({ success: true, product: safeProduct });
   } catch (err: any) {
@@ -157,10 +160,6 @@ export async function DELETE(
     const auth = await requireAdmin(request, ['products.delete', 'products.manage']);
     if (!auth.ok) return auth.response;
     const session = auth.session;
-
-    if (session.role !== 'SUPER_ADMIN' && !session.isOwner) {
-      return forbiddenResponse('Only SUPER_ADMIN can permanently delete a product.');
-    }
 
     const { id } = await params;
     let ok = false;

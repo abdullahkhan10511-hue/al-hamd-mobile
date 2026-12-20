@@ -2,7 +2,7 @@ import { assertSameOrigin, createCsrfForbiddenResponse } from '@/lib/security/cs
 import { NextRequest, NextResponse } from 'next/server';
 import path from 'path';
 import { saveMediaBuffer, validateUploadedFileBuffer } from '@/lib/mediaStorage';
-import { getAdminSessionAsync } from '@/lib/db/adminAuth';
+import { requireAdmin } from '@/lib/db/requireAdmin';
 import { checkRateLimit, createRateLimitResponse } from '@/lib/rateLimit';
 
 const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
@@ -12,13 +12,9 @@ export async function POST(request: NextRequest) {
     if (!assertSameOrigin(request).ok) {
       return createCsrfForbiddenResponse();
     }
-    const session = await getAdminSessionAsync(request);
-    if (!session) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized. Admin credentials required to upload site branding.' },
-        { status: 401 }
-      );
-    }
+    const auth = await requireAdmin(request, ['settings.edit', 'settings.appearance']);
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
 
     // Task S10: Upload rate limiting
     const rateLimit = await checkRateLimit(`upload_admin_${session.id || session.email}`, 100, 60 * 60 * 1000);

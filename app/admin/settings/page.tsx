@@ -47,8 +47,8 @@ import { useAdminAuth } from '@/context/AdminAuthContext';
 import Link from 'next/link';
 
 export default function AdminSettingsPage() {
-  const { admin: currentAdmin, isSuperAdmin, changePassword: authChangePassword } = useAdminAuth();
-  const isOwner = Boolean(currentAdmin?.isOwner || currentAdmin?.role === 'SUPER_ADMIN' || currentAdmin?.role === 'OWNER' || isSuperAdmin);
+  const { admin: currentAdmin, changePassword: authChangePassword } = useAdminAuth();
+  const isOwner = Boolean(currentAdmin?.isOwner);
 
   // Server Diagnostics State (Task X4.1)
   const [diagData, setDiagData] = useState<{

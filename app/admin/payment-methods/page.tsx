@@ -44,9 +44,9 @@ import { getMethodDetails, METHOD_DETAILS_MAX } from '@/lib/payments/methodDetai
 type TabKey = 'global' | 'cod' | 'card' | 'easypaisa' | 'jazzcash' | 'preview';
 
 export default function AdminPaymentContentManagementPage() {
-  const { admin, hasPermission, isSuperAdmin } = useAdminAuth();
+  const { admin, hasPermission } = useAdminAuth();
   const adminEmail = admin?.email || 'system';
-  const canEdit = isSuperAdmin || hasPermission('settings.edit') || hasPermission('settings.manage');
+  const canEdit = hasPermission('settings.payment_methods') || hasPermission('settings.edit') || hasPermission('settings.manage');
 
   // Server/Canonical state
   const [savedMethods, setSavedMethods] = useState<PaymentMethodConfig[]>([]);

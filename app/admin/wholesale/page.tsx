@@ -39,9 +39,9 @@ import {
 } from 'lucide-react';
 
 export default function WholesaleManagementPage() {
-  const { admin, hasPermission, isSuperAdmin } = useAdminAuth();
+  const { admin, hasPermission } = useAdminAuth();
   const operatorEmail = admin?.email || 'system';
-  const canManage = isSuperAdmin || hasPermission('wholesale.manage');
+  const canManage = hasPermission('wholesale.manage');
 
   const [accounts, setAccounts] = useState<Customer[]>([]);
   const [searchQuery, setSearchQuery] = useState('');

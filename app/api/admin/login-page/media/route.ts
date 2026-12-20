@@ -11,7 +11,7 @@ import {
   reorderLoginPageMediaInDb,
 } from '@/lib/db/repositories/loginPage';
 import { DEFAULT_LOGIN_PAGE_MEDIA, LoginPageMediaItem } from '@/lib/db/loginPage';
-import { getAdminSessionAsync } from '@/lib/db/adminAuth';
+import { requireAdmin } from '@/lib/db/requireAdmin';
 import { getDataDir, writeAtomicJsonFile } from '@/lib/storage/dataDir';
 
 export const dynamic = 'force-dynamic';
@@ -64,8 +64,10 @@ function triggerLoginMediaRevalidation(): boolean {
   }
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
+    const auth = await requireAdmin(request, ['settings.view', 'settings.edit', 'content.homepage']);
+    if (!auth.ok) return auth.response;
     let items: LoginPageMediaItem[] = [];
 
     if (isDbConfigured()) {
@@ -96,13 +98,8 @@ export async function POST(request: NextRequest) {
     if (!assertSameOrigin(request).ok) {
       return createCsrfForbiddenResponse();
     }
-    const session = await getAdminSessionAsync(request);
-    if (!session) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized. Admin credentials required to modify media.' },
-        { status: 401 }
-      );
-    }
+    const auth = await requireAdmin(request, ['settings.edit', 'content.homepage']);
+    if (!auth.ok) return auth.response;
 
     const body = await request.json();
     const { action, items, item, id, updates, orderedIds } = body;

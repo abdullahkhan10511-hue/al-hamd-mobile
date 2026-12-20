@@ -62,9 +62,9 @@ import {
 } from 'lucide-react';
 
 export default function AdminPagesManager() {
-  const { admin, hasPermission, isSuperAdmin } = useAdminAuth();
+  const { admin, hasPermission } = useAdminAuth();
 
-  const isOwner = admin?.isOwner || isSuperAdmin || admin?.role === 'SUPER_ADMIN';
+  const isOwner = Boolean(admin?.isOwner);
   const canCreate = isOwner || hasPermission('pages.create');
   const canEdit = isOwner || hasPermission('pages.edit');
   const canDelete = isOwner || hasPermission('pages.delete');

@@ -505,19 +505,15 @@ export function hasAdminPermission(
 
   const role = (('role' in session && session.role) ? session.role : '').toUpperCase();
 
-  // Root owner and Super Admin emergency / recovery bypass
-  const envAdminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
-  const isRootOwner = Boolean(
-    ('isOwner' in session && session.isOwner) ||
-    role === 'SUPER_ADMIN' ||
-    role === 'OWNER' ||
-    (envAdminEmail && session.email && session.email.toLowerCase() === envAdminEmail)
-  );
+  // ONLY the verified original owner possesses global bypass.
+  // All other accounts (including Super Admin) strictly respect their saved permissions.
+  const isRootOwner = Boolean('isOwner' in session && session.isOwner);
   if (isRootOwner) return true;
 
-  // Resolve user permissions with fallback to role defaults
+  // Resolve user permissions: respect explicit arrays (including empty []),
+  // only fall back to role defaults when permissions is omitted/undefined.
   let userPerms: string[] = [];
-  if ('permissions' in session && Array.isArray(session.permissions) && session.permissions.length > 0) {
+  if ('permissions' in session && Array.isArray(session.permissions)) {
     userPerms = session.permissions as string[];
   } else if ('role' in session && session.role) {
     userPerms = ROLE_DEFAULT_PERMISSIONS[session.role] || ROLE_DEFAULT_PERMISSIONS[role] || [];

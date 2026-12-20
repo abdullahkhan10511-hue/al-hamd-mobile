@@ -28,14 +28,11 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const isAuthorized =
-      Boolean(admin.isOwner) ||
-      admin.role === 'SUPER_ADMIN' ||
-      hasAdminPermission(admin, 'settings.appearance');
+    const isAuthorized = Boolean(admin.isOwner) || hasAdminPermission(admin, 'settings.appearance');
 
     if (!isAuthorized) {
       return NextResponse.json(
-        { success: false, error: 'Forbidden: Requires Owner, SUPER_ADMIN or settings.appearance permission.' },
+        { success: false, error: 'Forbidden: Requires settings.appearance permission.' },
         { status: 403 }
       );
     }
@@ -79,14 +76,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const isAuthorized =
-      Boolean(admin.isOwner) ||
-      admin.role === 'SUPER_ADMIN' ||
-      hasAdminPermission(admin, 'settings.appearance');
+    const isAuthorized = Boolean(admin.isOwner) || hasAdminPermission(admin, 'settings.appearance');
 
     if (!isAuthorized) {
       return NextResponse.json(
-        { success: false, error: 'Forbidden: Requires Owner, SUPER_ADMIN or settings.appearance permission.' },
+        { success: false, error: 'Forbidden: Requires settings.appearance permission.' },
         { status: 403 }
       );
     }

@@ -801,7 +801,7 @@ export const ALL_PERMISSIONS: PermissionItem[] = [
   },
 ];
 
-export const PERMISSION_MODULES: PermissionModule[] = [
+const BASE_PERMISSION_MODULES: PermissionModule[] = [
   'Dashboard',
   'Products',
   'Pricing',
@@ -820,7 +820,81 @@ export const PERMISSION_MODULES: PermissionModule[] = [
   'Staff Management',
 ];
 
+// Automatically includes any new module introduced in ALL_PERMISSIONS
+export const PERMISSION_MODULES: PermissionModule[] = Array.from(
+  new Set<PermissionModule>([
+    ...BASE_PERMISSION_MODULES,
+    ...ALL_PERMISSIONS.map((p) => p.module),
+  ])
+);
+
 export const ALL_PERMISSION_KEYS = ALL_PERMISSIONS.map((p) => p.key);
+
+export interface AdminRoutePermissionRule {
+  prefix: string;
+  exact?: boolean;
+  permissions: string[];
+}
+
+/**
+ * Single central mapping from admin page routes to required permission keys.
+ * Used by BOTH route access blocking (canAccessAdminRoute) and sidebar filtering.
+ * More-specific prefixes MUST appear before shorter parent prefixes.
+ */
+export const ADMIN_ROUTE_PERMISSIONS: AdminRoutePermissionRule[] = [
+  { prefix: '/admin', exact: true, permissions: ['dashboard.view'] },
+  { prefix: '/admin/dashboard', exact: true, permissions: ['dashboard.view'] },
+  { prefix: '/admin/staff', permissions: ['staff.view', 'staff.manage', 'staff.add', 'staff.create', 'staff.edit', 'staff.change_roles'] },
+  { prefix: '/admin/products/new', permissions: ['products.create', 'products.add', 'products.view'] },
+  { prefix: '/admin/products', permissions: ['products.view', 'products.create', 'products.add', 'products.edit'] },
+  { prefix: '/admin/categories', permissions: ['categories.view'] },
+  { prefix: '/admin/brands', permissions: ['brands.view', 'brands.manage', 'brands.add', 'brands.create', 'brands.edit', 'brands.delete'] },
+  { prefix: '/admin/shop-bills', permissions: ['inventory.shop_bill', 'inventory.view_shop', 'inventory.view'] },
+  { prefix: '/admin/shop-inventory', permissions: ['inventory.view_shop', 'inventory.view'] },
+  { prefix: '/admin/inventory', permissions: ['inventory.view'] },
+  { prefix: '/admin/pos', permissions: ['pos.view', 'orders.view'] },
+  { prefix: '/admin/orders', permissions: ['orders.view'] },
+  { prefix: '/admin/invoices', permissions: ['orders.print_bills', 'orders.view'] },
+  { prefix: '/admin/payments', permissions: ['orders.process', 'orders.view'] },
+  { prefix: '/admin/payment-methods', permissions: ['settings.payment_methods', 'settings.edit', 'settings.view'] },
+  { prefix: '/admin/wholesale', permissions: ['wholesale.view', 'wholesale.manage'] },
+  { prefix: '/admin/super-wholesale', permissions: ['wholesale.view', 'wholesale.manage'] },
+  { prefix: '/admin/customers', permissions: ['customers.view'] },
+  { prefix: '/admin/inquiries', permissions: ['inquiries.view', 'customers.view', 'orders.view'] },
+  { prefix: '/admin/deals', permissions: ['deals.view', 'deals.manage', 'promotions.view', 'promotions.add'] },
+  { prefix: '/admin/promo-codes', permissions: ['promotions.view', 'promotions.add', 'promotions.create', 'promotions.edit'] },
+  { prefix: '/admin/homepage-animations', permissions: ['settings.appearance', 'content.homepage'] },
+  { prefix: '/admin/whatsapp', permissions: ['settings.appearance', 'settings.view'] },
+  { prefix: '/admin/home-carousel', permissions: ['content.homepage', 'settings.appearance'] },
+  { prefix: '/admin/homepage', permissions: ['content.homepage'] },
+  { prefix: '/admin/new-arrivals', permissions: ['content.new_arrivals'] },
+  { prefix: '/admin/best-sellers', permissions: ['content.best_sellers'] },
+  { prefix: '/admin/navigation', permissions: ['content.navigation'] },
+  { prefix: '/admin/media', permissions: ['content.homepage', 'content.banners', 'products.add', 'products.media'] },
+  { prefix: '/admin/pages', permissions: ['pages.view', 'pages.edit', 'pages.create', 'content.navigation'] },
+  { prefix: '/admin/blog', permissions: ['content.navigation', 'settings.view'] },
+  { prefix: '/admin/bill-settings', permissions: ['settings.view', 'orders.print_bills'] },
+  { prefix: '/admin/shop-location', permissions: ['settings.view'] },
+  { prefix: '/admin/settings/order-success', permissions: ['settings.appearance', 'settings.view', 'settings.edit'] },
+  { prefix: '/admin/settings/seo', permissions: ['settings.view', 'settings.edit'] },
+  { prefix: '/admin/settings/login-appearance', permissions: ['settings.view', 'settings.edit'] },
+  { prefix: '/admin/settings', permissions: ['settings.view', 'settings.edit'] },
+  { prefix: '/admin/login-page', permissions: ['settings.view', 'settings.edit', 'content.homepage'] },
+  { prefix: '/admin/activity', permissions: ['staff.view', 'settings.view'] },
+  { prefix: '/admin/sales', permissions: ['finance.view', 'orders.view'] },
+];
+
+export function getRequiredPermissionsForAdminRoute(pathname: string): string[] | null {
+  const cleanPath = pathname.split('?')[0].replace(/\/$/, '') || '/admin';
+  for (const rule of ADMIN_ROUTE_PERMISSIONS) {
+    if (rule.exact) {
+      if (cleanPath === rule.prefix) return rule.permissions;
+    } else if (cleanPath === rule.prefix || cleanPath.startsWith(`${rule.prefix}/`)) {
+      return rule.permissions;
+    }
+  }
+  return null;
+}
 
 // ============================================================================
 // SYSTEM PRESETS (ONE-CLICK CONVENIENT CONFIGURATIONS)

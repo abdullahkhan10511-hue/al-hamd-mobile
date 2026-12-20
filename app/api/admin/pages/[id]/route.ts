@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { isDbConfigured } from '@/lib/db/mysql';
 import { deletePageInDb, savePageInDb } from '@/lib/db/repositories/pages';
 import { savePersistentPage, deletePersistentPage } from '@/lib/db/pagesStorage';
-import { getAdminSessionAsync } from '@/lib/db/adminAuth';
+import { requireAdmin } from '@/lib/db/requireAdmin';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -17,10 +17,8 @@ export async function PUT(
     if (!assertSameOrigin(request).ok) {
       return createCsrfForbiddenResponse();
     }
-    const session = await getAdminSessionAsync(request);
-    if (!session) {
-      return NextResponse.json({ success: false, error: 'Unauthorized: Admin session required.' }, { status: 401 });
-    }
+    const auth = await requireAdmin(request, ['pages.edit', 'pages.create', 'pages.publish', 'pages.manage_nav']);
+    if (!auth.ok) return auth.response;
 
     const { id } = await params;
     const body = await request.json();
@@ -67,10 +65,8 @@ export async function DELETE(
     if (!assertSameOrigin(request).ok) {
       return createCsrfForbiddenResponse();
     }
-    const session = await getAdminSessionAsync(request);
-    if (!session) {
-      return NextResponse.json({ success: false, error: 'Unauthorized: Admin session required.' }, { status: 401 });
-    }
+    const auth = await requireAdmin(request, ['pages.delete']);
+    if (!auth.ok) return auth.response;
 
     const { id } = await params;
     let ok = false;

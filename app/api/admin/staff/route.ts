@@ -39,15 +39,8 @@ export async function GET(request: NextRequest) {
     if (!session) {
       return unauthorizedResponse();
     }
-    const isSessionSuperAdmin = Boolean(
-      session?.isOwner ||
-      session?.role === 'SUPER_ADMIN' ||
-      session?.role === 'OWNER' ||
-      (session?.email && (
-        process.env.ADMIN_EMAIL && session.email.toLowerCase() === process.env.ADMIN_EMAIL.trim().toLowerCase()
-      ))
-    );
-    if (!isSessionSuperAdmin && !hasAdminPermission(session, ['staff.view', 'staff.manage'])) {
+    const isSessionOwner = Boolean(session?.isOwner);
+    if (!isSessionOwner && !hasAdminPermission(session, ['staff.view', 'staff.manage'])) {
       return forbiddenResponse('Forbidden: Insufficient permissions to view staff accounts.');
     }
 
@@ -81,16 +74,8 @@ export async function POST(request: NextRequest) {
     if (!session) {
       return unauthorizedResponse();
     }
-    const isSessionSuperAdmin = Boolean(
-      session?.isOwner ||
-      session?.role === 'SUPER_ADMIN' ||
-      session?.role === 'OWNER' ||
-      (session?.email && (
-        process.env.ADMIN_EMAIL && session.email.toLowerCase() === process.env.ADMIN_EMAIL.trim().toLowerCase()
-      ))
-    );
-    const isSessionAdmin = isSessionSuperAdmin || session?.role === 'ADMIN';
-    if (!isSessionSuperAdmin && !hasAdminPermission(session, ['staff.add', 'staff.create', 'staff.manage'])) {
+    const isSessionOwner = Boolean(session?.isOwner);
+    if (!isSessionOwner && !hasAdminPermission(session, ['staff.add', 'staff.create', 'staff.manage'])) {
       return forbiddenResponse('Forbidden: Insufficient permissions to create staff accounts.');
     }
 
@@ -135,32 +120,11 @@ export async function POST(request: NextRequest) {
     // 3. RBAC & Privilege Escalation Prevention
     const assignedRole = role || 'Manager';
 
-    if (
-      (assignedRole === 'SUPER_ADMIN' || assignedRole === 'OWNER' || Boolean(body.isOwner)) &&
-      !isSessionSuperAdmin
-    ) {
+    if (Boolean(body.isOwner) || assignedRole === 'OWNER') {
       return NextResponse.json(
-        { success: false, error: 'Forbidden: Only Super Admins can assign Super Admin or Owner privileges.' },
+        { success: false, error: 'Forbidden: Additional owner accounts cannot be created.' },
         { status: 403 }
       );
-    }
-
-    if (assignedRole === 'ADMIN' && !isSessionAdmin) {
-      return NextResponse.json(
-        { success: false, error: 'Forbidden: Only Administrators can create Administrator accounts.' },
-        { status: 403 }
-      );
-    }
-
-    // Prevent non-superadmins from granting permissions they do not possess
-    if (!isSessionSuperAdmin && Array.isArray(permissions)) {
-      const sessionPerms = new Set(session.permissions || []);
-      if (permissions.includes('*') || permissions.some((p: string) => !sessionPerms.has(p))) {
-        return NextResponse.json(
-          { success: false, error: 'Forbidden: You cannot grant permissions higher than your own.' },
-          { status: 403 }
-        );
-      }
     }
 
     // 4. Cryptographic password hashing
@@ -168,11 +132,24 @@ export async function POST(request: NextRequest) {
     const passwordHash = await hashPasswordSecure(password);
 
     // 5. Role & Permissions assignment
-    const assignedPermissions =
+    const assignedPermissions: string[] =
       Array.isArray(permissions)
         ? permissions
         : ROLE_DEFAULT_PERMISSIONS[assignedRole] ||
           (assignedRole === 'SUPER_ADMIN' ? [...ALL_PERMISSION_KEYS] : []);
+
+    // Nobody (except the original owner) can grant permissions they do not possess themselves
+    if (!isSessionOwner) {
+      if (
+        assignedPermissions.includes('*') ||
+        assignedPermissions.some((p: string) => !hasAdminPermission(session, p))
+      ) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: You cannot grant permissions higher than your own.' },
+          { status: 403 }
+        );
+      }
+    }
 
     // 6. Construct new staff record
     const newStaff: StaffUser = {
@@ -186,7 +163,7 @@ export async function POST(request: NextRequest) {
         (avatar || '').trim() ||
         'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=200&auto=format&fit=crop',
       status: status === 'inactive' ? 'inactive' : 'active',
-      isOwner: Boolean(body.isOwner && session?.isOwner),
+      isOwner: false,
       salt,
       passwordHash,
       createdAt: new Date().toISOString(),
@@ -255,15 +232,7 @@ export async function PATCH(request: NextRequest) {
       return unauthorizedResponse();
     }
 
-    const isSessionSuperAdmin = Boolean(
-      session?.isOwner ||
-      session?.role === 'SUPER_ADMIN' ||
-      session?.role === 'OWNER' ||
-      (session?.email && (
-        process.env.ADMIN_EMAIL && session.email.toLowerCase() === process.env.ADMIN_EMAIL.trim().toLowerCase()
-      ))
-    );
-    const isSessionAdmin = isSessionSuperAdmin || session?.role === 'ADMIN';
+    const isSessionOwner = Boolean(session?.isOwner);
 
     const body = await request.json();
     const { id, email, status, role, permissions, newPassword, name, phone, avatar } = body;
@@ -272,7 +241,7 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Staff ID is required.' }, { status: 400 });
     }
 
-    // Role-specific permission enforcement
+    // Role-specific permission enforcement (applies to EVERY non-owner, including Super Admin)
     const isPasswordResetOnly = Boolean(
       (newPassword || body.resetPassword || body.password) &&
       name === undefined &&
@@ -284,15 +253,15 @@ export async function PATCH(request: NextRequest) {
     );
 
     if (isPasswordResetOnly) {
-      if (!isSessionSuperAdmin && !hasAdminPermission(session, ['staff.reset_passwords', 'staff.manage', 'staff.edit'])) {
+      if (!isSessionOwner && !hasAdminPermission(session, ['staff.reset_passwords', 'staff.manage', 'staff.edit'])) {
         return forbiddenResponse('Forbidden: Insufficient permissions to reset staff passwords.');
       }
     } else if (role !== undefined || permissions !== undefined) {
-      if (!isSessionSuperAdmin && !hasAdminPermission(session, ['staff.change_roles', 'staff.manage', 'staff.edit'])) {
+      if (!isSessionOwner && !hasAdminPermission(session, ['staff.change_roles', 'staff.manage', 'staff.edit'])) {
         return forbiddenResponse('Forbidden: Insufficient permissions to change staff roles or permissions.');
       }
     } else {
-      if (!isSessionSuperAdmin && !hasAdminPermission(session, ['staff.edit', 'staff.manage'])) {
+      if (!isSessionOwner && !hasAdminPermission(session, ['staff.edit', 'staff.manage'])) {
         return forbiddenResponse('Forbidden: Insufficient permissions to edit staff accounts.');
       }
     }
@@ -341,49 +310,48 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    // 3. Target Admin & Super Admin protections
-    const isTargetOwner =
-      Boolean(target.isOwner) ||
-      target.role === 'OWNER' ||
-      (process.env.ADMIN_EMAIL && target.email.toLowerCase() === process.env.ADMIN_EMAIL.trim().toLowerCase());
+    // 3. Original Owner Account Protection (cannot be limited, demoted, deactivated, or modified by others)
+    const isTargetOwner = Boolean(target.isOwner);
     const isTargetSuperAdmin = isTargetOwner || target.role === 'SUPER_ADMIN';
     const isTargetAdmin = isTargetSuperAdmin || target.role === 'ADMIN';
 
-    if (isTargetSuperAdmin && !isSessionSuperAdmin) {
+    if (isTargetOwner) {
+      if (!isSessionOwner) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: The original owner account cannot be modified by other accounts.' },
+          { status: 403 }
+        );
+      }
+      if (status === 'inactive') {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: The original owner account cannot be deactivated.' },
+          { status: 403 }
+        );
+      }
+      if (role !== undefined && role !== target.role) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: The original owner account cannot be demoted.' },
+          { status: 403 }
+        );
+      }
+      if (permissions !== undefined) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: The original owner account permissions cannot be limited.' },
+          { status: 403 }
+        );
+      }
+    }
+
+    // 4. Privilege escalation prevention (applies to EVERY non-owner, including Super Admin)
+    if (Boolean(body.isOwner) || role === 'OWNER') {
       return NextResponse.json(
-        { success: false, error: 'Forbidden: Only Super Admins have permission to manage Super Admin accounts.' },
+        { success: false, error: 'Forbidden: Ownership cannot be granted from the panel.' },
         { status: 403 }
       );
     }
 
-    if (isTargetAdmin && !isSessionAdmin) {
-      return NextResponse.json(
-        { success: false, error: 'Only administrators have permission to manage administrator accounts.' },
-        { status: 403 }
-      );
-    }
-
-    // 4. Role privilege escalation prevention
-    if (
-      (role === 'SUPER_ADMIN' || role === 'OWNER' || Boolean(body.isOwner)) &&
-      !isSessionSuperAdmin
-    ) {
-      return NextResponse.json(
-        { success: false, error: 'Forbidden: Only Super Admins can assign Super Admin or Owner privileges.' },
-        { status: 403 }
-      );
-    }
-
-    if (role === 'ADMIN' && !isSessionAdmin) {
-      return NextResponse.json(
-        { success: false, error: 'Forbidden: Only Administrators can assign Administrator roles.' },
-        { status: 403 }
-      );
-    }
-
-    if (!isSessionSuperAdmin && Array.isArray(permissions)) {
-      const sessionPerms = new Set(session.permissions || []);
-      if (permissions.includes('*') || permissions.some((p: string) => !sessionPerms.has(p))) {
+    if (!isSessionOwner && Array.isArray(permissions)) {
+      if (permissions.includes('*') || permissions.some((p: string) => !hasAdminPermission(session, p))) {
         return NextResponse.json(
           { success: false, error: 'Forbidden: You cannot grant permissions higher than your own.' },
           { status: 403 }
@@ -562,17 +530,9 @@ export async function DELETE(request: NextRequest) {
     if (!session) {
       return unauthorizedResponse();
     }
-    const isSessionSuperAdmin = Boolean(
-      session?.isOwner ||
-      session?.role === 'SUPER_ADMIN' ||
-      session?.role === 'OWNER' ||
-      (session?.email && (
-        process.env.ADMIN_EMAIL && session.email.toLowerCase() === process.env.ADMIN_EMAIL.trim().toLowerCase()
-      ))
-    );
-    const isSessionAdmin = isSessionSuperAdmin || session?.role === 'ADMIN';
+    const isSessionOwner = Boolean(session?.isOwner);
 
-    if (!isSessionSuperAdmin && !hasAdminPermission(session, ['staff.delete', 'staff.manage'])) {
+    if (!isSessionOwner && !hasAdminPermission(session, ['staff.delete', 'staff.manage'])) {
       return forbiddenResponse('Forbidden: Insufficient permissions to delete staff accounts.');
     }
 
@@ -603,29 +563,14 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    const isTargetOwner =
-      Boolean(target.isOwner) ||
-      target.role === 'OWNER' ||
-      (process.env.ADMIN_EMAIL && target.email.toLowerCase() === process.env.ADMIN_EMAIL.trim().toLowerCase());
+    const isTargetOwner = Boolean(target.isOwner);
+    const isTargetSuperAdmin = isTargetOwner || target.role === 'SUPER_ADMIN';
+    const isTargetAdmin = isTargetSuperAdmin || target.role === 'ADMIN';
 
-    const isTargetSuperAdmin =
-      isTargetOwner || target.role === 'SUPER_ADMIN';
-
-    const isTargetAdmin =
-      isTargetSuperAdmin || target.role === 'ADMIN';
-
-    // 1. Strict Owner Account Protection: Only an authenticated Super Admin may delete the Owner account
-    if (isTargetSuperAdmin && !isSessionSuperAdmin) {
+    // 1. Strict Original Owner Account Protection: NEVER deletable from the panel by anyone
+    if (isTargetOwner) {
       return NextResponse.json(
-        { success: false, error: 'Forbidden: Only a Super Admin has permission to delete the Owner account.' },
-        { status: 403 }
-      );
-    }
-
-    // 2. Only administrators have permission to delete administrator accounts
-    if (isTargetAdmin && !isSessionAdmin) {
-      return NextResponse.json(
-        { success: false, error: 'Only administrators have permission to delete administrator accounts.' },
+        { success: false, error: 'Forbidden: The original owner account cannot be deleted from the panel.' },
         { status: 403 }
       );
     }

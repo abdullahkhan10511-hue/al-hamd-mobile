@@ -9,7 +9,7 @@ import {
   updateLoginPageSettingsInDb,
 } from '@/lib/db/repositories/loginPage';
 import { DEFAULT_LOGIN_PAGE_SETTINGS, LoginPageSettings } from '@/lib/db/loginPage';
-import { getAdminSessionAsync, hasAdminPermission } from '@/lib/db/adminAuth';
+import { requireAdmin } from '@/lib/db/requireAdmin';
 import { getDataDir, writeAtomicJsonFile } from '@/lib/storage/dataDir';
 
 export const dynamic = 'force-dynamic';
@@ -62,8 +62,10 @@ function writeLocalLoginPageSettings(settings: LoginPageSettings): void {
   }
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
+    const auth = await requireAdmin(request, ['settings.view', 'settings.edit', 'content.homepage']);
+    if (!auth.ok) return auth.response;
     let settings: LoginPageSettings;
 
     if (isDbConfigured()) {
@@ -91,20 +93,8 @@ export async function POST(request: NextRequest) {
     if (!assertSameOrigin(request).ok) {
       return createCsrfForbiddenResponse();
     }
-    const session = await getAdminSessionAsync(request);
-    if (!session) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized. Admin credentials required to modify settings.' },
-        { status: 401 }
-      );
-    }
-
-    if (!hasAdminPermission(session, ['settings.edit', 'settings.manage'])) {
-      return NextResponse.json(
-        { success: false, error: 'Forbidden: Insufficient permissions to modify login page settings.' },
-        { status: 403 }
-      );
-    }
+    const auth = await requireAdmin(request, ['settings.edit', 'settings.manage', 'content.homepage']);
+    if (!auth.ok) return auth.response;
 
     const body = await request.json();
     let updated: LoginPageSettings;

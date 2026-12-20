@@ -194,6 +194,20 @@ function AdminShell({ children }: { children: React.ReactNode }) {
   const [unreadCount, setUnreadCount] = useState(0);
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
   const [paymentPendingCount, setPaymentPendingCount] = useState(0);
+  const [noAccessBanner, setNoAccessBanner] = useState(false);
+
+  // Show "No access" banner when redirected from a blocked admin page
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('notice') === 'no_access') {
+      setNoAccessBanner(true);
+      params.delete('notice');
+      const qs = params.toString();
+      const cleanUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+      window.history.replaceState({}, '', cleanUrl);
+    }
+  }, [pathname]);
 
   // "Payment pending" badge on the Orders item (refreshes every minute and after any order action)
   useEffect(() => {
@@ -253,14 +267,10 @@ function AdminShell({ children }: { children: React.ReactNode }) {
   // Check if current user is authorized for the active route
   const isAuthorized = admin ? canAccessAdminRoute(admin, pathname) : true;
 
-  // Dynamically filter navigation items based on current staff member's exact permissions
+  // Dynamically filter navigation items from the single central route permission list
   const navItems = allAdminNavItems.filter((item) => {
-    if (admin?.isOwner) return true;
-    if (item.superOnly && !isSuperAdmin) return false;
-    if (!item.permission && (!item.permissions || item.permissions.length === 0)) return true;
-    if (item.permission && hasPermission(item.permission)) return true;
-    if (item.permissions && hasAnyPermission(item.permissions)) return true;
-    return false;
+    if (!admin) return false;
+    return canAccessAdminRoute(admin, item.href);
   });
 
   const firstAllowed = navItems.find((item) => item.href !== '/admin' && item.href !== '/admin/dashboard');
@@ -277,12 +287,14 @@ function AdminShell({ children }: { children: React.ReactNode }) {
     }
   }, [isLoading, authLoading, isAuthenticated, admin, pathname, router]);
 
-  // If user lands on /admin or /admin/dashboard without dashboard.view permission, redirect to their first authorized module
+  // Redirect unauthorized admin pages immediately to dashboard (or first allowed page) with "No access"
   useEffect(() => {
-    if (!isLoading && !authLoading && isAuthenticated && admin && pathname !== '/admin/login') {
+    if (!isLoading && !authLoading && isAuthenticated && admin && pathname !== '/admin/login' && !isAuthorized) {
       const isDashboardRoute = pathname === '/admin' || pathname === '/admin/dashboard';
-      if (isDashboardRoute && !isAuthorized && firstAllowed?.href) {
-        router.replace(firstAllowed.href);
+      if (!isDashboardRoute && canAccessAdminRoute(admin, '/admin')) {
+        router.replace('/admin?notice=no_access');
+      } else if (firstAllowed?.href && firstAllowed.href !== pathname) {
+        router.replace(`${firstAllowed.href}?notice=no_access`);
       }
     }
   }, [isLoading, authLoading, isAuthenticated, admin, pathname, isAuthorized, firstAllowed, router]);
@@ -608,14 +620,33 @@ function AdminShell({ children }: { children: React.ReactNode }) {
 
         {/* Content Body with Route Guard Check */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto print:p-0 print:overflow-visible">
+          {noAccessBanner && (
+            <div
+              role="alert"
+              className="mb-4 px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center justify-between gap-3 shadow-xs"
+            >
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>No access — You do not have permission to open that page.</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNoAccessBanner(false)}
+                className="text-rose-500 hover:text-rose-800 p-1 cursor-pointer"
+                aria-label="Dismiss notice"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
           {isAuthorized ? (
             children
           ) : (
             <AccessDeniedView
               userRole={admin.role}
               pathname={pathname}
-              fallbackHref={firstAllowed?.href || (canAccessAdminRoute(admin, '/admin') ? '/admin' : '/admin/login')}
-              fallbackLabel={firstAllowed ? `Go to ${firstAllowed.label}` : (canAccessAdminRoute(admin, '/admin') ? 'Return to Dashboard' : 'Return to Login')}
+              fallbackHref={canAccessAdminRoute(admin, '/admin') ? '/admin?notice=no_access' : (firstAllowed?.href || '/admin/login')}
+              fallbackLabel={canAccessAdminRoute(admin, '/admin') ? 'Return to Dashboard' : (firstAllowed ? `Go to ${firstAllowed.label}` : 'Return to Login')}
             />
           )}
         </main>

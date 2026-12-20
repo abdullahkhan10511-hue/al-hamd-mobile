@@ -26,12 +26,11 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await getAdminSessionAsync(request);
-    if (!session) {
-      return unauthorizedResponse('Authentication required.');
-    }
-    if (session.status === 'inactive') {
-      return forbiddenResponse('Account is deactivated.');
+    const auth = await requireAdmin(request);
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
+    if (!session.isOwner && (!Array.isArray(session.permissions) || session.permissions.length === 0)) {
+      return forbiddenResponse('Forbidden: Insufficient permissions to record activity logs.');
     }
 
     const body = await request.json();

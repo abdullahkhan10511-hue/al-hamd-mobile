@@ -118,14 +118,8 @@ export function sanitizeProductForSession(product: any, session: AdminSession | 
   if (!product) return product;
   if (!session) return sanitizeProductForPublic(product, "RETAIL");
 
-  // Root owner has access to all pricing & data
-  const isOwner = Boolean(
-    session.isOwner ||
-    session.role === 'SUPER_ADMIN' ||
-    session.role === 'OWNER' ||
-    (process.env.ADMIN_EMAIL && session.email && session.email.toLowerCase() === process.env.ADMIN_EMAIL.trim().toLowerCase())
-  );
-  if (isOwner) return product;
+  // ONLY the original owner has unconditional access to all pricing & data
+  if (Boolean(session.isOwner)) return product;
 
   const canViewRetail = hasAdminPermission(session, 'pricing.retail.view');
   const canViewWholesale = hasAdminPermission(session, 'pricing.wholesale.view');
@@ -202,14 +196,8 @@ export function validateProductWritePermissions(
 ): string | null {
   if (!session) return 'Unauthorized: Admin session required.';
 
-  // Owner bypass
-  const isOwner = Boolean(
-    session.isOwner ||
-    session.role === 'SUPER_ADMIN' ||
-    session.role === 'OWNER' ||
-    (process.env.ADMIN_EMAIL && session.email && session.email.toLowerCase() === process.env.ADMIN_EMAIL.trim().toLowerCase())
-  );
-  if (isOwner) return null;
+  // ONLY the original owner bypasses granular product write checks
+  if (Boolean(session.isOwner)) return null;
 
   // 1. Retail Price validation
   const modifiesRetail =

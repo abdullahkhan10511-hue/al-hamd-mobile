@@ -62,7 +62,7 @@ export function verifyStaffPassword(password: string, salt: string, expectedHash
 }
 
 function parseJsonField<T>(field: any, fallback: T): T {
-  if (!field) return fallback;
+  if (field === null || field === undefined || field === '') return fallback;
   if (typeof field === 'object') return field as T;
   try {
     return JSON.parse(field) as T;
@@ -71,22 +71,38 @@ function parseJsonField<T>(field: any, fallback: T): T {
   }
 }
 
-function mapRowToStaff(row: StaffRow): StaffUser {
-  const parsedPerms = parseJsonField<string[]>(row.permissions, []);
-  const emailLower = (row.email || '').trim().toLowerCase();
-  const envAdminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
-  const isOwner = Boolean(
-    row.is_owner ||
-    (envAdminEmail && emailLower === envAdminEmail)
+/**
+ * Returns the ID of the single original owner account:
+ * the oldest Super Admin / Owner (or is_owner = 1) in staff_users.
+ */
+export async function getOriginalOwnerIdFromDb(): Promise<string | null> {
+  if (!isDbConfigured()) return null;
+  const rows = await query<Array<RowDataPacket & { id: string }>>(
+    `SELECT id FROM staff_users
+     WHERE UPPER(role) IN ('SUPER_ADMIN', 'OWNER') OR is_owner = 1
+     ORDER BY created_at ASC, is_owner DESC, id ASC
+     LIMIT 1`
   );
-  const role = row.role || (isOwner ? 'SUPER_ADMIN' : 'Manager');
-  const fallbackPerms = isOwner || role === 'SUPER_ADMIN' || role === 'OWNER'
-    ? [...ALL_PERMISSION_KEYS]
-    : (ROLE_DEFAULT_PERMISSIONS[role] || []);
+  return rows && rows.length > 0 ? rows[0].id : null;
+}
 
-  const permissions = Array.isArray(parsedPerms) && parsedPerms.length > 0
-    ? parsedPerms
-    : fallbackPerms;
+function mapRowToStaff(row: StaffRow, originalOwnerId?: string | null): StaffUser {
+  const parsedPerms = parseJsonField<string[] | null>(row.permissions, null);
+  const isOwner = originalOwnerId
+    ? row.id === originalOwnerId
+    : Boolean(row.is_owner);
+  const role = row.role || (isOwner ? 'SUPER_ADMIN' : 'Manager');
+
+  // Original owner always keeps full access.
+  // Every other account strictly respects its saved permissions array (including empty []).
+  let permissions: string[];
+  if (isOwner) {
+    permissions = ['*'];
+  } else if (Array.isArray(parsedPerms)) {
+    permissions = parsedPerms;
+  } else {
+    permissions = ROLE_DEFAULT_PERMISSIONS[role] || [];
+  }
 
   return {
     id: row.id,
@@ -117,11 +133,12 @@ export async function getAllStaffFromDb(): Promise<StaffUser[]> {
     throw new Error('Database is not configured.');
   }
 
-  const rows = await query<StaffRow[]>(
-    'SELECT * FROM staff_users ORDER BY is_owner DESC, name ASC'
-  );
+  const [rows, originalOwnerId] = await Promise.all([
+    query<StaffRow[]>('SELECT * FROM staff_users ORDER BY is_owner DESC, created_at ASC, name ASC'),
+    getOriginalOwnerIdFromDb(),
+  ]);
 
-  return rows.map(mapRowToStaff);
+  return rows.map((row) => mapRowToStaff(row, originalOwnerId));
 }
 
 export async function getStaffByIdFromDb(id: string): Promise<StaffUser | null> {
@@ -129,13 +146,13 @@ export async function getStaffByIdFromDb(id: string): Promise<StaffUser | null> 
     throw new Error('Database is not configured.');
   }
 
-  const rows = await query<StaffRow[]>(
-    'SELECT * FROM staff_users WHERE id = ? LIMIT 1',
-    [id]
-  );
+  const [rows, originalOwnerId] = await Promise.all([
+    query<StaffRow[]>('SELECT * FROM staff_users WHERE id = ? LIMIT 1', [id]),
+    getOriginalOwnerIdFromDb(),
+  ]);
 
   if (!rows || rows.length === 0) return null;
-  return mapRowToStaff(rows[0]);
+  return mapRowToStaff(rows[0], originalOwnerId);
 }
 
 export async function getStaffByEmailFromDb(email: string): Promise<StaffUser | null> {
@@ -144,13 +161,13 @@ export async function getStaffByEmailFromDb(email: string): Promise<StaffUser | 
   }
 
   const normalized = email.trim().toLowerCase();
-  const rows = await query<StaffRow[]>(
-    'SELECT * FROM staff_users WHERE LOWER(email) = ? LIMIT 1',
-    [normalized]
-  );
+  const [rows, originalOwnerId] = await Promise.all([
+    query<StaffRow[]>('SELECT * FROM staff_users WHERE LOWER(email) = ? LIMIT 1', [normalized]),
+    getOriginalOwnerIdFromDb(),
+  ]);
 
   if (rows && rows.length > 0) {
-    return mapRowToStaff(rows[0]);
+    return mapRowToStaff(rows[0], originalOwnerId);
   }
 
   return null;
@@ -215,17 +232,20 @@ export async function updateStaffInDb(
   let passwordHash = existing.passwordHash;
   let sessionVersion = existing.sessionVersion || 1;
 
-  // Invalidate sessions immediately on password, role, permission, status, or 2FA change
+  // Invalidate sessions on credential/deactivation/2FA/explicit logout-all changes.
+  // Do NOT bump sessionVersion for role or permission checkbox edits so changes apply
+  // on the user's next page load / request without forcing a logout.
   const shouldBumpSession =
     Boolean(updates.newPassword) ||
-    (updates.role !== undefined && updates.role !== existing.role) ||
-    (updates.permissions !== undefined) ||
-    (updates.status !== undefined && updates.status !== existing.status) ||
-    (updates.totpEnabled !== undefined) ||
+    (updates.status === 'inactive' && existing.status !== 'inactive') ||
+    (updates.totpEnabled !== undefined && Boolean(updates.totpEnabled) !== Boolean(existing.totpEnabled)) ||
     (updates.sessionVersion !== undefined);
 
   if (shouldBumpSession) {
-    sessionVersion = (existing.sessionVersion || 1) + 1;
+    sessionVersion =
+      typeof updates.sessionVersion === 'number'
+        ? updates.sessionVersion
+        : (existing.sessionVersion || 1) + 1;
   }
 
   if (updates.newPassword && updates.newPassword.trim().length >= 4) {
@@ -272,7 +292,11 @@ export async function updateStaffInDb(
     );
   } catch (err: any) {
     // If migration add_staff_2fa.sql has not been run yet, gracefully fallback to basic columns
-    if (err?.message?.includes('Unknown column') || err?.code === 'ER_BAD_FIELD_ERROR') {
+    if (
+      err?.message?.includes('Unknown column') ||
+      err?.message?.includes('no such column') ||
+      err?.code === 'ER_BAD_FIELD_ERROR'
+    ) {
       await execute(
         `UPDATE staff_users SET
           name = ?, email = ?, phone = ?, avatar = ?, status = ?, role = ?,
