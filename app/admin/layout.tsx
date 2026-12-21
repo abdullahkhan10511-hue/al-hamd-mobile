@@ -42,6 +42,7 @@ import {
   Zap,
   CheckCircle2,
   LogIn,
+  ClipboardCheck,
 } from 'lucide-react';
 import { AdminAuthProvider, useAdminAuth } from '@/context/AdminAuthContext';
 import type { DashboardNotificationItem } from '@/lib/db/repositories/dashboard';
@@ -65,6 +66,7 @@ const allAdminNavItems: NavItemConfig[] = [
   { label: 'Store & Bill Settings', href: '/admin/bill-settings', icon: ReceiptText, permissions: ['settings.view', 'orders.print_bills'] },
   { label: 'Payment Methods & CMS', href: '/admin/payment-methods', icon: CreditCard, permissions: ['settings.payment_methods', 'settings.edit', 'settings.view'] },
   { label: 'Products', href: '/admin/products', icon: Package, permissions: ['products.view', 'products.create', 'products.add', 'products.edit'] },
+  { label: 'Pricing Check', href: '/admin/pricing-check', icon: ClipboardCheck, permission: 'pricing.check' },
   { label: 'New Arrivals', href: '/admin/new-arrivals', icon: Sparkles, permission: 'content.new_arrivals' },
   { label: 'Best Sellers', href: '/admin/best-sellers', icon: Flame, permission: 'content.best_sellers' },
   { label: 'Categories', href: '/admin/categories', icon: Layers, permission: 'categories.view' },

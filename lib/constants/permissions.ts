@@ -166,6 +166,13 @@ export const ALL_PERMISSIONS: PermissionItem[] = [
     module: 'Pricing',
     description: 'View estimated net profit, gross profit margins, and markup percentages.',
   },
+  {
+    id: 'perm-price-10',
+    key: 'pricing.check',
+    name: 'Pricing Check',
+    module: 'Pricing',
+    description: 'Access the Pricing Check audit page to inspect missing wholesale/super-wholesale prices and pricing warnings.',
+  },
 
   // =========================================================================
   // 4. CATEGORIES
@@ -847,6 +854,7 @@ export const ADMIN_ROUTE_PERMISSIONS: AdminRoutePermissionRule[] = [
   { prefix: '/admin/staff', permissions: ['staff.view', 'staff.manage', 'staff.add', 'staff.create', 'staff.edit', 'staff.change_roles'] },
   { prefix: '/admin/products/new', permissions: ['products.create', 'products.add', 'products.view'] },
   { prefix: '/admin/products', permissions: ['products.view', 'products.create', 'products.add', 'products.edit'] },
+  { prefix: '/admin/pricing-check', permissions: ['pricing.check'] },
   { prefix: '/admin/categories', permissions: ['categories.view'] },
   { prefix: '/admin/brands', permissions: ['brands.view', 'brands.manage', 'brands.add', 'brands.create', 'brands.edit', 'brands.delete'] },
   { prefix: '/admin/shop-bills', permissions: ['inventory.shop_bill', 'inventory.view_shop', 'inventory.view'] },

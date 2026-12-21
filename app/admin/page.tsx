@@ -17,10 +17,12 @@ import {
   Plus,
   RefreshCw,
   MessageSquare,
+  ClipboardCheck,
 } from 'lucide-react';
 import { formatPrice, getAdminGreeting } from '@/lib/utils';
 import { useAdminAuth } from '@/context/AdminAuthContext';
 import type { DashboardSummary } from '@/lib/db/repositories/dashboard';
+import type { PricingCheckSummary } from '@/lib/billing/pricingCheck';
 
 function formatHHMM(isoString?: string | null): string {
   if (!isoString) return '--:--';
@@ -36,6 +38,7 @@ export default function AdminDashboardPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [tabCounts, setTabCounts] = useState<Record<string, number> | null>(null);
+  const [pricingSummary, setPricingSummary] = useState<PricingCheckSummary | null>(null);
 
   // Same counts as the Orders tabs (Payment pending | Packing | Shipped | Delivered | Cancelled)
   useEffect(() => {
@@ -55,6 +58,26 @@ export default function AdminDashboardPage() {
   const canAddProducts = hasPermission('products.add');
   const canViewInventory = hasPermission('inventory.view');
   const canViewOrders = hasPermission('orders.view');
+  const canViewPricingCheck = hasPermission('pricing.check');
+
+  useEffect(() => {
+    if (!canViewPricingCheck) {
+      setPricingSummary(null);
+      return;
+    }
+    let active = true;
+    fetch('/api/admin/pricing-check?summaryOnly=1', { credentials: 'include', cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.success && data.summary) {
+          setPricingSummary(data.summary as PricingCheckSummary);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [canViewPricingCheck]);
 
   const loadDashboard = useCallback(async (forceFresh = false) => {
     if (forceFresh) {
@@ -215,6 +238,29 @@ export default function AdminDashboardPage() {
               </p>
             </Link>
           </div>
+        )}
+
+        {canViewPricingCheck && (
+          <Link
+            href="/admin/pricing-check"
+            className="p-4 rounded-2xl bg-white hover:bg-neutral-50 border border-neutral-200/80 flex items-center justify-between gap-4 transition-colors shadow-xs"
+            data-testid="dashboard-card-pricing-check"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200/80 flex items-center justify-center text-amber-700 shrink-0">
+                <ClipboardCheck className="w-5 h-5" />
+              </div>
+              <div>
+                <span className="text-xs font-bold text-neutral-900 block">Pricing Check</span>
+                <span className="text-[11px] text-neutral-500 block">
+                  {pricingSummary
+                    ? `${pricingSummary.withNeither} missing both · ${pricingSummary.withWholesale}/${pricingSummary.totalActive} wholesale · ${pricingSummary.withSuperWholesale}/${pricingSummary.totalActive} super-wholesale`
+                    : 'Inspect wholesale & super-wholesale pricing coverage'}
+                </span>
+              </div>
+            </div>
+            <ArrowUpRight className="w-4 h-4 text-neutral-400 shrink-0" />
+          </Link>
         )}
 
         {canViewOrders && (
@@ -490,6 +536,29 @@ export default function AdminDashboardPage() {
             </span>
           </div>
         </Link>
+
+        {canViewPricingCheck && (
+          <Link
+            href="/admin/pricing-check"
+            className="p-4 rounded-2xl bg-white hover:bg-neutral-50 border border-neutral-200/80 flex items-center gap-3.5 transition-colors"
+            data-testid="dashboard-card-pricing-check"
+          >
+            <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200/80 flex items-center justify-center text-amber-700 shrink-0">
+              <ClipboardCheck className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <span className="text-xs text-neutral-500 font-medium block">Pricing Check</span>
+              <p className="text-lg font-bold text-neutral-950 font-mono">
+                {pricingSummary ? `${pricingSummary.withNeither} missing` : '—'}
+              </p>
+              <span className="text-[10px] text-neutral-500 block truncate">
+                {pricingSummary
+                  ? `W: ${pricingSummary.withWholesale} · SW: ${pricingSummary.withSuperWholesale}${pricingSummary.withWarnings > 0 ? ` · ${pricingSummary.withWarnings} warn` : ''}`
+                  : 'Audit tier prices'}
+              </span>
+            </div>
+          </Link>
+        )}
 
         <Link
           href="/admin/customers"
