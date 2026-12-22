@@ -1,6 +1,26 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { setPool } from '../../lib/db/mysql';
+
+function ensureTempTestDataDir(): string {
+  const repoDataDir = path.resolve(process.cwd(), 'data');
+  const current = process.env.DATA_DIR?.trim();
+  if (current) {
+    const resolved = path.resolve(current);
+    const rel = path.relative(repoDataDir, resolved);
+    const insideRepoData = rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+    if (!insideRepoData) {
+      return resolved;
+    }
+  }
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'alhamd-test-data-'));
+  process.env.DATA_DIR = tmpDir;
+  return tmpDir;
+}
+
+// Guarantee tests using localTestDb ALWAYS have a temporary DATA_DIR (never repo data/)
+ensureTempTestDataDir();
 
 // Node 24 built-in SQLite (not yet in @types/node v20)
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -84,6 +104,7 @@ function translateSql(sql: string, params: any[]): { sql: string; params: any[] 
 }
 
 export function createLocalTestDb(dbFilePath = ':memory:') {
+  ensureTempTestDataDir();
   if (dbFilePath !== ':memory:') {
     fs.mkdirSync(path.dirname(dbFilePath), { recursive: true });
   }

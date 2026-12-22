@@ -9,6 +9,22 @@ export function _resetDataDirWarnedForTest(): void {
 }
 const seededDirs = new Set<string>();
 
+function isTestRun(): boolean {
+  return Boolean(
+    process.env.LOCAL_SQLITE_TEST_DB ||
+    process.env.E2E_LOCAL_DB === '1' ||
+    process.env.NODE_ENV === 'test' ||
+    process.env.NODE_TEST_CONTEXT
+  );
+}
+
+function isInsideRepoDataDir(targetPath: string): boolean {
+  const repoDataDir = path.resolve(process.cwd(), 'data');
+  const resolved = path.resolve(targetPath);
+  const rel = path.relative(repoDataDir, resolved);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
 /**
  * Returns the active data directory for runtime persistent JSON configuration.
  *
@@ -28,6 +44,19 @@ export function getDataDir(): string {
     return '';
   }
   const customDataDir = process.env.DATA_DIR?.trim();
+
+  if (isTestRun()) {
+    if (!customDataDir) {
+      throw new Error(
+        '[DATA_DIR] Refusing to use repo data/ during tests. Set DATA_DIR to a temporary directory outside data/.'
+      );
+    }
+    if (isInsideRepoDataDir(customDataDir)) {
+      throw new Error(
+        `[DATA_DIR] Refusing to point DATA_DIR (${customDataDir}) at repo data/ during tests. Use a temporary directory.`
+      );
+    }
+  }
 
   if (customDataDir) {
     const resolvedPath = path.resolve(customDataDir);
@@ -95,6 +124,11 @@ export function getDataFilePath(filename: string): string {
  * Logs and re-throws errors so calling routes never fail silently.
  */
 export function writeAtomicJsonFile(filePath: string, data: unknown): void {
+  if (isTestRun() && isInsideRepoDataDir(filePath)) {
+    throw new Error(
+      `[DATA_DIR] Refusing to write to repo data/ during tests: ${filePath}`
+    );
+  }
   const dir = path.dirname(filePath);
   if (!fs.existsSync(dir)) {
     try {
