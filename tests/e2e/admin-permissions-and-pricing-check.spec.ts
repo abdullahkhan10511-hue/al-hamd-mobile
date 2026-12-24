@@ -45,9 +45,11 @@ test.describe('Admin Permissions & Pricing Check (E2E)', () => {
     await ownerPage.goto(`${BASE_URL}/admin/pricing-check`, { waitUntil: 'domcontentloaded' });
     await expect(ownerPage.getByTestId('pricing-check-page')).toBeVisible({ timeout: 15_000 });
     await expect(ownerPage.getByTestId('pricing-card-total-active')).toBeVisible();
+    await expect(ownerPage.getByTestId('pricing-card-missing-retail')).toBeVisible();
     await expect(ownerPage.getByTestId('pricing-card-wholesale')).toBeVisible();
     await expect(ownerPage.getByTestId('pricing-card-super-wholesale')).toBeVisible();
     await expect(ownerPage.getByTestId('pricing-card-missing-both')).toBeVisible();
+    await expect(ownerPage.getByTestId('pricing-filter-missing_retail')).toBeVisible();
 
     // Switch to All Active filter and confirm rows + Edit button render
     await ownerPage.getByTestId('pricing-filter-all').click();

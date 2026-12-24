@@ -5,6 +5,7 @@ import { isDbConfigured, query } from '@/lib/db/mysql';
 import { allowDevMockFallback } from '@/lib/env';
 import {
   evaluatePricingCheck,
+  normalizePricingCheckImageUrl,
   PricingCheckFilter,
   PricingCheckModelInput,
   PricingCheckProductInput,
@@ -36,26 +37,47 @@ interface LightModelRow extends RowDataPacket {
   wholesale_price: number | string | null;
   super_wholesale_price: number | string | null;
   is_active: number | null;
+  images: unknown;
 }
 
-interface LightImageRow extends RowDataPacket {
+interface LightMediaRow extends RowDataPacket {
   product_id: string;
   url: string | null;
-  is_primary: number | null;
+  media_type: string | null;
   sort_order: number | null;
 }
 
 const VALID_FILTERS = new Set<PricingCheckFilter>([
   'all',
+  'missing_retail',
   'missing_wholesale',
   'missing_super_wholesale',
   'missing_both',
 ]);
 
+function parseImagesJson(raw: unknown): string[] {
+  if (!raw) return [];
+  let parsed: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(parsed)) return [];
+  const out: string[] = [];
+  for (const item of parsed) {
+    const clean = normalizePricingCheckImageUrl(item);
+    if (clean && !out.includes(clean)) out.push(clean);
+  }
+  return out;
+}
+
 async function loadActiveProductsForPricingCheck(): Promise<PricingCheckProductInput[]> {
   if (isDbConfigured()) {
     // 3 lightweight read-only SELECT queries — fast even with 586+ products (no N+1, no heavy blobs)
-    const [productRows, modelRows, imageRows] = await Promise.all([
+    const [productRows, modelRows, mediaRows] = await Promise.all([
       query<LightProductRow[]>(
         `SELECT id, name, slug, category, category_slug, brand, sku,
                 price, wholesale_price, super_wholesale_price,
@@ -65,14 +87,15 @@ async function loadActiveProductsForPricingCheck(): Promise<PricingCheckProductI
          ORDER BY name ASC`
       ),
       query<LightModelRow[]>(
-        `SELECT product_id, name, price, wholesale_price, super_wholesale_price, is_active
-         FROM product_models`
+        `SELECT product_id, name, price, wholesale_price, super_wholesale_price, is_active, images
+         FROM product_models
+         ORDER BY sort_order ASC`
       ).catch(() => [] as LightModelRow[]),
-      query<LightImageRow[]>(
-        `SELECT product_id, url, is_primary, sort_order
-         FROM product_images
-         ORDER BY is_primary DESC, sort_order ASC`
-      ).catch(() => [] as LightImageRow[]),
+      query<LightMediaRow[]>(
+        `SELECT product_id, url, media_type, sort_order
+         FROM product_media
+         ORDER BY sort_order ASC`
+      ).catch(() => [] as LightMediaRow[]),
     ]);
 
     const modelsByProduct = new Map<string, PricingCheckModelInput[]>();
@@ -88,55 +111,85 @@ async function loadActiveProductsForPricingCheck(): Promise<PricingCheckProductI
         wholesalePrice: m.wholesale_price,
         superWholesalePrice: m.super_wholesale_price,
         isActive: m.is_active,
+        images: parseImagesJson(m.images),
       });
     }
 
-    const primaryImageByProduct = new Map<string, string>();
-    for (const img of imageRows) {
-      if (img.url && !primaryImageByProduct.has(img.product_id)) {
-        primaryImageByProduct.set(img.product_id, img.url);
+    // Match storefront ProductCard / mapRowToProduct image priority:
+    // 1. product_media image rows ordered by sort_order ASC
+    // 2. product_models.images (handled via models[].images fallback in evaluateProductPricing)
+    const mediaImagesByProduct = new Map<string, string[]>();
+    for (const med of mediaRows) {
+      if (med.media_type && med.media_type !== 'image') continue;
+      const clean = normalizePricingCheckImageUrl(med.url);
+      if (!clean) continue;
+      let arr = mediaImagesByProduct.get(med.product_id);
+      if (!arr) {
+        arr = [];
+        mediaImagesByProduct.set(med.product_id, arr);
       }
+      if (!arr.includes(clean)) arr.push(clean);
     }
 
-    return productRows.map((p) => ({
-      id: p.id,
-      name: p.name,
-      slug: p.slug,
-      image: primaryImageByProduct.get(p.id) || '/placeholders/general.svg',
-      category: p.category,
-      categorySlug: p.category_slug,
-      brand: p.brand,
-      sku: p.sku,
-      price: p.price,
-      wholesalePrice: p.wholesale_price,
-      superWholesalePrice: p.super_wholesale_price,
-      status: p.status,
-      isActive: p.is_active,
-      enableModelSelection: p.enable_model_selection,
-      models: modelsByProduct.get(p.id) || [],
-    }));
+    return productRows.map((p) => {
+      const images = mediaImagesByProduct.get(p.id) || [];
+      return {
+        id: p.id,
+        name: p.name,
+        slug: p.slug,
+        image: images[0] || null,
+        images,
+        category: p.category,
+        categorySlug: p.category_slug,
+        brand: p.brand,
+        sku: p.sku,
+        price: p.price,
+        wholesalePrice: p.wholesale_price,
+        superWholesalePrice: p.super_wholesale_price,
+        status: p.status,
+        isActive: p.is_active,
+        enableModelSelection: p.enable_model_selection,
+        models: modelsByProduct.get(p.id) || [],
+      };
+    });
   }
 
   if (process.env.NODE_ENV !== 'production' && allowDevMockFallback()) {
     const { getDevProducts } = await import('@/lib/db/serverDevStorage');
     const devProducts = getDevProducts();
-    return devProducts.map((p: any) => ({
-      id: p.id,
-      name: p.name,
-      slug: p.slug,
-      image: Array.isArray(p.images) && p.images[0] ? p.images[0] : '/placeholders/general.svg',
-      category: p.category,
-      categorySlug: p.categorySlug,
-      brand: p.brand,
-      sku: p.sku,
-      price: p.price,
-      wholesalePrice: p.wholesalePrice,
-      superWholesalePrice: p.superWholesalePrice,
-      status: p.status,
-      isActive: p.isActive,
-      enableModelSelection: p.enableModelSelection,
-      models: Array.isArray(p.models) ? p.models : [],
-    }));
+    return devProducts.map((p: any) => {
+      const images: string[] = [];
+      const push = (src: unknown) => {
+        const clean = normalizePricingCheckImageUrl(src);
+        if (clean && !images.includes(clean)) images.push(clean);
+      };
+      if (Array.isArray(p.images)) p.images.forEach(push);
+      if (Array.isArray(p.media)) {
+        p.media.forEach((m: any) => {
+          if (m && (m.type === 'image' || !m.type)) {
+            push(typeof m === 'string' ? m : m.url);
+          }
+        });
+      }
+      return {
+        id: p.id,
+        name: p.name,
+        slug: p.slug,
+        image: images[0] || null,
+        images,
+        category: p.category,
+        categorySlug: p.categorySlug,
+        brand: p.brand,
+        sku: p.sku,
+        price: p.price,
+        wholesalePrice: p.wholesalePrice,
+        superWholesalePrice: p.superWholesalePrice,
+        status: p.status,
+        isActive: p.isActive,
+        enableModelSelection: p.enableModelSelection,
+        models: Array.isArray(p.models) ? p.models : [],
+      };
+    });
   }
 
   return [];
@@ -144,7 +197,7 @@ async function loadActiveProductsForPricingCheck(): Promise<PricingCheckProductI
 
 /**
  * GET /api/admin/pricing-check
- * Read-only audit of active product wholesale & super-wholesale pricing coverage and warnings.
+ * Read-only audit of active product retail, wholesale & super-wholesale pricing coverage.
  * Strictly protected by the 'pricing.check' permission (always on for original owner).
  */
 export async function GET(request: NextRequest) {
@@ -190,4 +243,3 @@ export async function GET(request: NextRequest) {
     );
   }
 }
-

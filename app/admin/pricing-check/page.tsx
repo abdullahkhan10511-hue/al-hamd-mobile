@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import {
   ClipboardCheck,
@@ -12,11 +13,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Package,
+  Tag,
   Building2,
   Crown,
   HelpCircle,
 } from 'lucide-react';
 import { formatPrice } from '@/lib/utils';
+import { getCategoryPlaceholder } from '@/lib/placeholders';
 import type {
   PricingCheckFilter,
   PricingCheckRow,
@@ -25,6 +28,7 @@ import type {
 } from '@/lib/billing/pricingCheck';
 
 const FILTER_TABS: Array<{ id: PricingCheckFilter; label: string }> = [
+  { id: 'missing_retail', label: 'Missing Retail' },
   { id: 'missing_wholesale', label: 'Missing Wholesale' },
   { id: 'missing_super_wholesale', label: 'Missing Super-Wholesale' },
   { id: 'missing_both', label: 'Missing Both' },
@@ -53,6 +57,75 @@ function SourceBadge({ source }: { source: PriceSource }) {
   );
 }
 
+function PricingProductThumbnail({ row }: { row: PricingCheckRow }) {
+  const [failedSrcs, setFailedSrcs] = useState<Set<string>>(() => new Set());
+
+  const candidates = useMemo(() => {
+    const list: string[] = [];
+    if (Array.isArray(row.images)) {
+      for (const src of row.images) {
+        if (typeof src === 'string' && src.trim() && !list.includes(src.trim())) {
+          list.push(src.trim());
+        }
+      }
+    }
+    if (row.image && row.image.trim() && !list.includes(row.image.trim())) {
+      list.unshift(row.image.trim());
+    }
+    return list;
+  }, [row.image, row.images]);
+
+  const activeSrc = useMemo(
+    () => candidates.find((src) => !failedSrcs.has(src)) || null,
+    [candidates, failedSrcs]
+  );
+
+  const placeholderSrc = useMemo(
+    () => getCategoryPlaceholder(row.categorySlug || row.category, row.name),
+    [row.categorySlug, row.category, row.name]
+  );
+
+  const handleImageError = (src: string) => {
+    setFailedSrcs((prev) => {
+      if (prev.has(src)) return prev;
+      const next = new Set(prev);
+      next.add(src);
+      return next;
+    });
+  };
+
+  return (
+    <div className="relative w-10 h-10 rounded-lg overflow-hidden border border-neutral-200 bg-[#f5f5f5] shrink-0">
+      {activeSrc ? (
+        <Image
+          src={activeSrc}
+          alt={row.name}
+          fill
+          sizes="40px"
+          unoptimized={
+            activeSrc.startsWith('http://') ||
+            activeSrc.startsWith('https://') ||
+            activeSrc.toLowerCase().endsWith('.svg') ||
+            activeSrc.startsWith('data:')
+          }
+          onError={() => handleImageError(activeSrc)}
+          className="object-contain p-0.5"
+        />
+      ) : (
+        <Image
+          src={placeholderSrc}
+          alt={row.name}
+          fill
+          sizes="40px"
+          unoptimized
+          data-placeholder="true"
+          className="object-contain p-1"
+        />
+      )}
+    </div>
+  );
+}
+
 export default function AdminPricingCheckPage() {
   const [filter, setFilter] = useState<PricingCheckFilter>('missing_both');
   const [searchInput, setSearchInput] = useState('');
@@ -64,8 +137,12 @@ export default function AdminPricingCheckPage() {
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<PricingCheckSummary>({
     totalActive: 0,
+    withRetail: 0,
     withWholesale: 0,
     withSuperWholesale: 0,
+    missingRetail: 0,
+    missingWholesale: 0,
+    missingSuperWholesale: 0,
     withNeither: 0,
     withWarnings: 0,
   });
@@ -146,7 +223,7 @@ export default function AdminPricingCheckPage() {
             </h1>
           </div>
           <p className="text-xs text-neutral-500 mt-1">
-            Audit active products for missing wholesale &amp; super-wholesale prices and pricing warnings (checks both product and model prices).
+            Audit active products for missing retail, wholesale &amp; super-wholesale prices (checks both product and model prices).
           </p>
         </div>
 
@@ -162,7 +239,7 @@ export default function AdminPricingCheckPage() {
       </div>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
         <button
           type="button"
           onClick={() => handleFilterChange('all')}
@@ -179,7 +256,27 @@ export default function AdminPricingCheckPage() {
             {summary.totalActive}
           </p>
           <span className="text-[11px] text-neutral-500 mt-1 block">
-            {summary.withWarnings > 0 ? `${summary.withWarnings} with warnings` : 'All active SKUs'}
+            {summary.withWarnings > 0 ? `${summary.withWarnings} missing prices` : 'All prices set'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleFilterChange('missing_retail')}
+          className={`text-left bg-white p-5 rounded-2xl border shadow-xs transition-colors cursor-pointer ${
+            filter === 'missing_retail' ? 'border-neutral-900 ring-1 ring-neutral-900' : 'border-neutral-200/80 hover:border-neutral-300'
+          }`}
+          data-testid="pricing-card-missing-retail"
+        >
+          <div className="flex items-center justify-between text-neutral-500 mb-2">
+            <span className="text-xs font-semibold uppercase tracking-wider">Missing Retail</span>
+            <Tag className="w-4 h-4 text-rose-600" />
+          </div>
+          <p className="text-2xl font-extrabold text-rose-700 font-mono">
+            {summary.missingRetail}
+          </p>
+          <span className="text-[11px] text-neutral-500 mt-1 block">
+            {summary.withRetail} with retail set
           </span>
         </button>
 
@@ -192,14 +289,14 @@ export default function AdminPricingCheckPage() {
           data-testid="pricing-card-wholesale"
         >
           <div className="flex items-center justify-between text-neutral-500 mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider">With Wholesale</span>
+            <span className="text-xs font-semibold uppercase tracking-wider">Missing Wholesale</span>
             <Building2 className="w-4 h-4 text-emerald-600" />
           </div>
           <p className="text-2xl font-extrabold text-emerald-700 font-mono">
-            {summary.withWholesale}
+            {summary.missingWholesale}
           </p>
           <span className="text-[11px] text-neutral-500 mt-1 block">
-            {Math.max(0, summary.totalActive - summary.withWholesale)} missing wholesale
+            {summary.withWholesale} with wholesale set
           </span>
         </button>
 
@@ -212,14 +309,14 @@ export default function AdminPricingCheckPage() {
           data-testid="pricing-card-super-wholesale"
         >
           <div className="flex items-center justify-between text-neutral-500 mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider">With Super-Wholesale</span>
+            <span className="text-xs font-semibold uppercase tracking-wider">Missing Super-Wholesale</span>
             <Crown className="w-4 h-4 text-indigo-600" />
           </div>
           <p className="text-2xl font-extrabold text-indigo-700 font-mono">
-            {summary.withSuperWholesale}
+            {summary.missingSuperWholesale}
           </p>
           <span className="text-[11px] text-neutral-500 mt-1 block">
-            {Math.max(0, summary.totalActive - summary.withSuperWholesale)} missing super-wholesale
+            {summary.withSuperWholesale} with super-wholesale set
           </span>
         </button>
 
@@ -232,7 +329,7 @@ export default function AdminPricingCheckPage() {
           data-testid="pricing-card-missing-both"
         >
           <div className="flex items-center justify-between text-neutral-500 mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider">Have Neither</span>
+            <span className="text-xs font-semibold uppercase tracking-wider">Missing Both</span>
             <HelpCircle className="w-4 h-4 text-amber-600" />
           </div>
           <p className="text-2xl font-extrabold text-amber-700 font-mono">
@@ -322,7 +419,7 @@ export default function AdminPricingCheckPage() {
                 <th className="py-3 px-3">Retail</th>
                 <th className="py-3 px-3">Wholesale</th>
                 <th className="py-3 px-3">Super-Wholesale</th>
-                <th className="py-3 px-3">Warnings</th>
+                <th className="py-3 px-3">Status</th>
                 <th className="py-3 px-4 text-right">Action</th>
               </tr>
             </thead>
@@ -345,11 +442,7 @@ export default function AdminPricingCheckPage() {
                     {/* Image + Name */}
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-3 min-w-[200px]">
-                        <img
-                          src={row.image || '/placeholders/general.svg'}
-                          alt={row.name}
-                          className="w-10 h-10 rounded-lg object-cover border border-neutral-200 bg-neutral-100 shrink-0"
-                        />
+                        <PricingProductThumbnail row={row} />
                         <div className="min-w-0">
                           <p className="font-semibold text-neutral-900 truncate max-w-[260px]" title={row.name}>
                             {row.name}
@@ -371,7 +464,7 @@ export default function AdminPricingCheckPage() {
                     <td className="py-3 px-3 whitespace-nowrap">
                       <div className="flex flex-col items-start gap-1">
                         <span className={`font-mono font-bold ${row.retailPrice <= 0 ? 'text-rose-600' : 'text-neutral-900'}`}>
-                          {row.retailPrice > 0 ? formatPrice(row.retailPrice) : 'Rs. 0'}
+                          {row.retailPrice > 0 ? formatPrice(row.retailPrice) : '—'}
                         </span>
                         <SourceBadge source={row.retailSource} />
                       </div>
@@ -397,12 +490,12 @@ export default function AdminPricingCheckPage() {
                       </div>
                     </td>
 
-                    {/* Warnings */}
+                    {/* Missing Prices / All prices set */}
                     <td className="py-3 px-3">
                       {row.warnings.length === 0 ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>OK</span>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 whitespace-nowrap">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>All prices set</span>
                         </span>
                       ) : (
                         <div className="flex flex-wrap gap-1">
@@ -466,4 +559,3 @@ export default function AdminPricingCheckPage() {
     </div>
   );
 }
-

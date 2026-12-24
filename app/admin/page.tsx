@@ -254,8 +254,8 @@ export default function AdminDashboardPage() {
                 <span className="text-xs font-bold text-neutral-900 block">Pricing Check</span>
                 <span className="text-[11px] text-neutral-500 block">
                   {pricingSummary
-                    ? `${pricingSummary.withNeither} missing both · ${pricingSummary.withWholesale}/${pricingSummary.totalActive} wholesale · ${pricingSummary.withSuperWholesale}/${pricingSummary.totalActive} super-wholesale`
-                    : 'Inspect wholesale & super-wholesale pricing coverage'}
+                    ? `${pricingSummary.missingRetail} missing retail · ${pricingSummary.missingWholesale} missing wholesale · ${pricingSummary.missingSuperWholesale} missing super-wholesale`
+                    : 'Inspect retail, wholesale & super-wholesale pricing coverage'}
                 </span>
               </div>
             </div>

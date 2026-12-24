@@ -1,17 +1,20 @@
+import { DEFAULT_PRODUCT_IMAGE } from '@/lib/utils';
+
 /**
  * Pure Pricing Check evaluator (client- & server-safe, no DB).
  * Uses the EXACT same positive-number & product-vs-model fallback logic as lib/billing/tierPrice.ts:
- *   - Empty, 0, negative or non-numeric prices count as "not set".
+ *   - Empty, 0, negative or non-numeric prices count as "not set" (missing).
  *   - A product counts as priced for a tier if the price is set on the product OR on any active model.
  *   - Model price takes precedence over product price (same as resolveTierUnitPrice).
+ *   - Warnings list only missing tiers (equal or higher tier prices are allowed).
  */
 
 export type PriceSource = 'model' | 'product' | 'none';
 
 export type PricingWarningCode =
-  | 'price_zero'
-  | 'wholesale_gte_retail'
-  | 'super_gte_wholesale';
+  | 'missing_retail'
+  | 'missing_wholesale'
+  | 'missing_super_wholesale';
 
 export interface PricingWarning {
   code: PricingWarningCode;
@@ -24,6 +27,7 @@ export interface PricingCheckModelInput {
   wholesalePrice?: number | string | null;
   superWholesalePrice?: number | string | null;
   isActive?: boolean | number | null;
+  images?: string[] | null;
 }
 
 export interface PricingCheckProductInput {
@@ -31,6 +35,7 @@ export interface PricingCheckProductInput {
   name: string;
   slug?: string | null;
   image?: string | null;
+  images?: string[] | null;
   category?: string | null;
   categorySlug?: string | null;
   brand?: string | null;
@@ -48,7 +53,8 @@ export interface PricingCheckRow {
   id: string;
   name: string;
   slug: string;
-  image: string;
+  image: string | null;
+  images: string[];
   category: string;
   categorySlug: string;
   brand: string;
@@ -59,6 +65,7 @@ export interface PricingCheckRow {
   wholesaleSource: PriceSource;
   superWholesalePrice: number | null;
   superWholesaleSource: PriceSource;
+  hasRetail: boolean;
   hasWholesale: boolean;
   hasSuperWholesale: boolean;
   warnings: PricingWarning[];
@@ -67,14 +74,19 @@ export interface PricingCheckRow {
 
 export interface PricingCheckSummary {
   totalActive: number;
+  withRetail: number;
   withWholesale: number;
   withSuperWholesale: number;
+  missingRetail: number;
+  missingWholesale: number;
+  missingSuperWholesale: number;
   withNeither: number;
   withWarnings: number;
 }
 
 export type PricingCheckFilter =
   | 'all'
+  | 'missing_retail'
   | 'missing_wholesale'
   | 'missing_super_wholesale'
   | 'missing_both';
@@ -92,6 +104,40 @@ function isActiveProduct(p: PricingCheckProductInput): boolean {
 
 function isActiveModel(m: PricingCheckModelInput): boolean {
   return m.isActive !== false && m.isActive !== 0;
+}
+
+export function normalizePricingCheckImageUrl(src: unknown): string | null {
+  if (typeof src !== 'string') return null;
+  const trimmed = src.trim();
+  if (!trimmed || trimmed === DEFAULT_PRODUCT_IMAGE) return null;
+  if (trimmed.startsWith('uploads/')) return `/${trimmed}`;
+  return trimmed;
+}
+
+function resolveProductImageCandidates(p: PricingCheckProductInput): string[] {
+  const urls: string[] = [];
+  const pushValid = (src: unknown) => {
+    const normalized = normalizePricingCheckImageUrl(src);
+    if (normalized && !urls.includes(normalized)) {
+      urls.push(normalized);
+    }
+  };
+
+  if (Array.isArray(p.images)) {
+    p.images.forEach(pushValid);
+  }
+  if (p.image) {
+    pushValid(p.image);
+  }
+  if (Array.isArray(p.models)) {
+    for (const m of p.models) {
+      if (m && Array.isArray(m.images)) {
+        m.images.forEach(pushValid);
+      }
+    }
+  }
+
+  return urls;
 }
 
 export function evaluateProductPricing(p: PricingCheckProductInput): PricingCheckRow {
@@ -138,51 +184,30 @@ export function evaluateProductPricing(p: PricingCheckProductInput): PricingChec
     superWholesaleSource = 'product';
   }
 
-  // Warnings: price 0, wholesale >= retail, super-wholesale >= wholesale
-  // Check both product-level effective prices and per-model combinations so model anomalies are caught.
-  let hasPriceZero = retailPrice <= 0;
-  let hasWholesaleGteRetail = false;
-  let hasSuperGteWholesale = false;
+  const hasRetail = retailPrice > 0;
+  const hasWholesale = wholesalePrice !== null;
+  const hasSuperWholesale = superWholesalePrice !== null;
 
-  if (activeModels.length > 0) {
-    for (const m of activeModels) {
-      const mRetail = positive(m.price) ?? prodRetail ?? 0;
-      const mWholesale = positive(m.wholesalePrice) ?? prodWholesale;
-      const mSuper = positive(m.superWholesalePrice) ?? prodSuper;
-
-      if (mRetail <= 0) hasPriceZero = true;
-      if (mWholesale !== null && mRetail > 0 && mWholesale >= mRetail) {
-        hasWholesaleGteRetail = true;
-      }
-      if (mSuper !== null && mWholesale !== null && mSuper >= mWholesale) {
-        hasSuperGteWholesale = true;
-      }
-    }
-  } else {
-    if (wholesalePrice !== null && retailPrice > 0 && wholesalePrice >= retailPrice) {
-      hasWholesaleGteRetail = true;
-    }
-    if (superWholesalePrice !== null && wholesalePrice !== null && superWholesalePrice >= wholesalePrice) {
-      hasSuperGteWholesale = true;
-    }
-  }
-
+  // Warnings: report ONLY missing price tiers (equal or higher prices are fine)
   const warnings: PricingWarning[] = [];
-  if (hasPriceZero) {
-    warnings.push({ code: 'price_zero', label: 'Price is 0' });
+  if (!hasRetail) {
+    warnings.push({ code: 'missing_retail', label: 'Missing: Retail' });
   }
-  if (hasWholesaleGteRetail) {
-    warnings.push({ code: 'wholesale_gte_retail', label: 'Wholesale >= Retail' });
+  if (!hasWholesale) {
+    warnings.push({ code: 'missing_wholesale', label: 'Missing: Wholesale' });
   }
-  if (hasSuperGteWholesale) {
-    warnings.push({ code: 'super_gte_wholesale', label: 'Super-Wholesale >= Wholesale' });
+  if (!hasSuperWholesale) {
+    warnings.push({ code: 'missing_super_wholesale', label: 'Missing: Super-Wholesale' });
   }
+
+  const images = resolveProductImageCandidates(p);
 
   return {
     id: p.id,
     name: p.name || 'Unnamed Product',
     slug: p.slug || '',
-    image: p.image || '/placeholders/general.svg',
+    image: images[0] || null,
+    images,
     category: p.category || 'Uncategorized',
     categorySlug: p.categorySlug || '',
     brand: p.brand || '',
@@ -193,8 +218,9 @@ export function evaluateProductPricing(p: PricingCheckProductInput): PricingChec
     wholesaleSource,
     superWholesalePrice,
     superWholesaleSource,
-    hasWholesale: wholesalePrice !== null,
-    hasSuperWholesale: superWholesalePrice !== null,
+    hasRetail,
+    hasWholesale,
+    hasSuperWholesale,
     warnings,
     modelCount: activeModels.length,
   };
@@ -228,8 +254,12 @@ export function evaluatePricingCheck(
   const activeRows: PricingCheckRow[] = [];
   const categorySet = new Set<string>();
 
+  let withRetail = 0;
   let withWholesale = 0;
   let withSuperWholesale = 0;
+  let missingRetail = 0;
+  let missingWholesale = 0;
+  let missingSuperWholesale = 0;
   let withNeither = 0;
   let withWarnings = 0;
 
@@ -239,16 +269,27 @@ export function evaluatePricingCheck(
     activeRows.push(row);
     if (row.category) categorySet.add(row.category);
 
+    if (row.hasRetail) withRetail++;
+    else missingRetail++;
+
     if (row.hasWholesale) withWholesale++;
+    else missingWholesale++;
+
     if (row.hasSuperWholesale) withSuperWholesale++;
+    else missingSuperWholesale++;
+
     if (!row.hasWholesale && !row.hasSuperWholesale) withNeither++;
     if (row.warnings.length > 0) withWarnings++;
   }
 
   const summary: PricingCheckSummary = {
     totalActive: activeRows.length,
+    withRetail,
     withWholesale,
     withSuperWholesale,
+    missingRetail,
+    missingWholesale,
+    missingSuperWholesale,
     withNeither,
     withWarnings,
   };
@@ -269,6 +310,7 @@ export function evaluatePricingCheck(
   const category = (options.category || '').trim().toLowerCase();
 
   const filtered = activeRows.filter((row) => {
+    if (filter === 'missing_retail' && row.hasRetail) return false;
     if (filter === 'missing_wholesale' && row.hasWholesale) return false;
     if (filter === 'missing_super_wholesale' && row.hasSuperWholesale) return false;
     if (filter === 'missing_both' && (row.hasWholesale || row.hasSuperWholesale)) return false;
@@ -306,4 +348,3 @@ export function evaluatePricingCheck(
     items,
   };
 }
-

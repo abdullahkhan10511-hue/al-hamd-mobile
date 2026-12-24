@@ -13,7 +13,7 @@ import {
 import { canAccessAdminRoute, hasStaffPermission } from '../../lib/permissions';
 
 describe('Pricing Check logic (unit)', () => {
-  it('resolves product vs model prices using tierPrice.ts rules (model takes precedence, <=0 counts as unset)', () => {
+  it('resolves product vs model prices using tierPrice.ts rules (model takes precedence, <=0 counts as missing)', () => {
     const prodOnly = evaluateProductPricing({
       id: 'p1',
       name: 'Cable 1m',
@@ -29,6 +29,7 @@ describe('Pricing Check logic (unit)', () => {
     assert.equal(prodOnly.wholesaleSource, 'product');
     assert.equal(prodOnly.superWholesalePrice, 300);
     assert.equal(prodOnly.superWholesaleSource, 'product');
+    assert.equal(prodOnly.hasRetail, true);
     assert.equal(prodOnly.hasWholesale, true);
     assert.equal(prodOnly.hasSuperWholesale, true);
     assert.equal(prodOnly.warnings.length, 0);
@@ -38,7 +39,7 @@ describe('Pricing Check logic (unit)', () => {
       id: 'p2',
       name: 'Fast Charger',
       category: 'Adapters',
-      price: 1000,
+      price: 0,
       wholesalePrice: 0,
       superWholesalePrice: null,
       status: 'active',
@@ -54,60 +55,120 @@ describe('Pricing Check logic (unit)', () => {
     assert.equal(modelPriced.wholesaleSource, 'model');
     assert.equal(modelPriced.superWholesalePrice, 700);
     assert.equal(modelPriced.superWholesaleSource, 'model');
+    assert.equal(modelPriced.hasRetail, true);
     assert.equal(modelPriced.hasWholesale, true);
     assert.equal(modelPriced.hasSuperWholesale, true);
     assert.equal(modelPriced.warnings.length, 0);
   });
 
-  it('flags all 3 warnings: price_zero, wholesale_gte_retail, super_gte_wholesale (product & model)', () => {
-    const zeroPrice = evaluateProductPricing({
-      id: 'p-zero',
-      name: 'Zero Price Item',
-      price: 0,
-      status: 'active',
-    });
-    assert.ok(zeroPrice.warnings.some((w) => w.code === 'price_zero'));
-
-    const badTiers = evaluateProductPricing({
-      id: 'p-bad',
-      name: 'Inverted Tiers',
+  it('reports only missing prices (no comparison warnings when wholesale/super-wholesale are equal or higher)', () => {
+    // Equal or higher wholesale/super-wholesale prices are fine -> zero warnings
+    const equalOrHigher = evaluateProductPricing({
+      id: 'p-equal-higher',
+      name: 'Equal or Higher Tiers',
       price: 500,
       wholesalePrice: 500,
-      superWholesalePrice: 550,
+      superWholesalePrice: 650,
       status: 'active',
     });
-    assert.ok(badTiers.warnings.some((w) => w.code === 'wholesale_gte_retail'));
-    assert.ok(badTiers.warnings.some((w) => w.code === 'super_gte_wholesale'));
+    assert.equal(equalOrHigher.warnings.length, 0);
 
-    const badModel = evaluateProductPricing({
-      id: 'p-bad-model',
-      name: 'Bad Model Tier',
+    const higherModel = evaluateProductPricing({
+      id: 'p-higher-model',
+      name: 'Higher Model Tier',
       price: 1000,
       status: 'active',
       models: [
-        { name: 'Good', price: 1000, wholesalePrice: 700, superWholesalePrice: 600, isActive: true },
-        { name: 'Bad', price: 1000, wholesalePrice: 1100, superWholesalePrice: 1100, isActive: true },
+        { name: 'A', price: 1000, wholesalePrice: 1100, superWholesalePrice: 1200, isActive: true },
       ],
     });
-    assert.ok(badModel.warnings.some((w) => w.code === 'wholesale_gte_retail'));
-    assert.ok(badModel.warnings.some((w) => w.code === 'super_gte_wholesale'));
+    assert.equal(higherModel.warnings.length, 0);
+
+    // Missing all three (0 / empty / null)
+    const missingAll = evaluateProductPricing({
+      id: 'p-zero',
+      name: 'Zero Price Item',
+      price: 0,
+      wholesalePrice: '',
+      superWholesalePrice: null,
+      status: 'active',
+    });
+    assert.deepEqual(
+      missingAll.warnings.map((w) => ({ code: w.code, label: w.label })),
+      [
+        { code: 'missing_retail', label: 'Missing: Retail' },
+        { code: 'missing_wholesale', label: 'Missing: Wholesale' },
+        { code: 'missing_super_wholesale', label: 'Missing: Super-Wholesale' },
+      ]
+    );
+
+    // Missing only super-wholesale
+    const missingSuper = evaluateProductPricing({
+      id: 'p-miss-super',
+      name: 'Missing Super Only',
+      price: 500,
+      wholesalePrice: 400,
+      superWholesalePrice: 0,
+      status: 'active',
+    });
+    assert.deepEqual(
+      missingSuper.warnings.map((w) => ({ code: w.code, label: w.label })),
+      [{ code: 'missing_super_wholesale', label: 'Missing: Super-Wholesale' }]
+    );
   });
 
-  it('computes accurate summary counts, ignores inactive products, filters, searches, and paginates 600 products fast', () => {
+  it('resolves product image URLs (main image, uploads path normalization, model fallback, null when none)', () => {
+    const withUpload = evaluateProductPricing({
+      id: 'img-1',
+      name: 'Upload Image',
+      price: 500,
+      images: ['uploads/products/cable.webp'],
+      status: 'active',
+    });
+    assert.equal(withUpload.image, '/uploads/products/cable.webp');
+    assert.deepEqual(withUpload.images, ['/uploads/products/cable.webp']);
+
+    const withModelImg = evaluateProductPricing({
+      id: 'img-2',
+      name: 'Model Image',
+      price: 500,
+      images: [],
+      models: [{ name: 'Black', price: 500, images: ['/uploads/products/model-black.png'], isActive: true }],
+      status: 'active',
+    });
+    assert.equal(withModelImg.image, '/uploads/products/model-black.png');
+
+    const withNoImg = evaluateProductPricing({
+      id: 'img-3',
+      name: 'No Image',
+      price: 500,
+      status: 'active',
+    });
+    assert.equal(withNoImg.image, null);
+    assert.deepEqual(withNoImg.images, []);
+  });
+
+  it('computes accurate summary counts (including missing retail), ignores inactive products, filters, searches, and paginates 600 products fast', () => {
     const sample: PricingCheckProductInput[] = [
-      { id: '1', name: 'Both Set', category: 'Adapters', price: 1000, wholesalePrice: 700, superWholesalePrice: 600, status: 'active' },
+      { id: '1', name: 'All Set', category: 'Adapters', price: 1000, wholesalePrice: 700, superWholesalePrice: 600, status: 'active' },
       { id: '2', name: 'Wholesale Only', category: 'Adapters', price: 1000, wholesalePrice: 700, superWholesalePrice: null, status: 'active' },
-      { id: '3', name: 'Super Only', category: 'Cables', price: 1000, wholesalePrice: null, superWholesalePrice: 600, status: 'active' },
-      { id: '4', name: 'Neither Set', category: 'Cables', price: 1000, wholesalePrice: null, superWholesalePrice: null, status: 'active' },
-      { id: '5', name: 'Inactive Excluded', category: 'Cables', price: 1000, wholesalePrice: null, superWholesalePrice: null, status: 'inactive' },
+      { id: '3', name: 'Super Only', category: 'Cables', price: 0, wholesalePrice: null, superWholesalePrice: 600, status: 'active' },
+      { id: '4', name: 'Neither Set', category: 'Cables', price: 0, wholesalePrice: null, superWholesalePrice: null, status: 'active' },
+      { id: '5', name: 'Inactive Excluded', category: 'Cables', price: 0, wholesalePrice: null, superWholesalePrice: null, status: 'inactive' },
     ];
 
     const all = evaluatePricingCheck(sample, { filter: 'all' });
     assert.equal(all.summary.totalActive, 4);
+    assert.equal(all.summary.withRetail, 2);
+    assert.equal(all.summary.missingRetail, 2);
     assert.equal(all.summary.withWholesale, 2);
+    assert.equal(all.summary.missingWholesale, 2);
     assert.equal(all.summary.withSuperWholesale, 2);
+    assert.equal(all.summary.missingSuperWholesale, 2);
     assert.equal(all.summary.withNeither, 1);
+    assert.equal(all.summary.withWarnings, 3);
 
+    assert.equal(evaluatePricingCheck(sample, { filter: 'missing_retail' }).items.length, 2);
     assert.equal(evaluatePricingCheck(sample, { filter: 'missing_wholesale' }).items.length, 2);
     assert.equal(evaluatePricingCheck(sample, { filter: 'missing_super_wholesale' }).items.length, 2);
     assert.equal(evaluatePricingCheck(sample, { filter: 'missing_both' }).items.length, 1);
@@ -119,7 +180,7 @@ describe('Pricing Check logic (unit)', () => {
       id: `p-${i}`,
       name: `Product ${i}`,
       category: i % 2 === 0 ? 'Adapters' : 'Cables',
-      price: 500 + i,
+      price: i % 4 === 0 ? 0 : 500 + i,
       wholesalePrice: i % 3 === 0 ? 400 + i : null,
       superWholesalePrice: i % 5 === 0 ? 350 + i : null,
       status: 'active',
@@ -156,4 +217,3 @@ describe('Pricing Check logic (unit)', () => {
     assert.equal(canAccessAdminRoute(owner, '/admin/pricing-check'), true);
   });
 });
-
